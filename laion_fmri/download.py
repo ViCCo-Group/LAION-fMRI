@@ -20,6 +20,8 @@ from laion_fmri._laion_fmri_fetch import (
 from laion_fmri._paths import (
     captions_path,
     embeddings_h5_path,
+    label_dictionary_path,
+    labels_path,
     license_marker_path,
     segmentations_h5_path,
     segmentations_metadata_path,
@@ -539,6 +541,83 @@ def download_captions(data_dir=None):
     print("[laion-fmri] Downloading captions file:")
     download_key(LAION_FMRI_BUCKET, key, local)
     return local
+
+
+def download_labels(data_dir=None):
+    """Download the per-stimulus labels and the label dictionary.
+
+    Pulls four public files into ``<data_dir>/stimuli/``:
+
+    * ``task-images_desc-labels.csv``: one row per image x label, with
+      the rank and the rating of each label
+    * ``task-images_desc-labeldictionary.csv``: one row per label, with
+      its word lists, THINGS and MS-COCO ids and categories
+    * the ``.json`` sidecar of each CSV, which describes its columns
+
+    These are dataset-wide stimulus metadata (one set of files for all
+    subjects), shipped under the same CC0 license as the rest of the
+    fMRI data: no Data Use Agreement, no signed URLs.
+
+    The download is **idempotent**: files whose local size matches the
+    S3 size are skipped, so re-running an interrupted transfer only
+    fetches what's missing.
+
+    Parameters
+    ----------
+    data_dir : str or Path, optional
+        Override the configured data directory.
+
+    Returns
+    -------
+    dict[str, pathlib.Path]
+        Mapping of ``{"labels": ..., "labels_json": ..., "dictionary":
+        ..., "dictionary_json": ...}`` to local file paths.
+    """
+    if data_dir is None:
+        data_dir = get_data_dir()
+
+    accept_license()
+
+    bucket_objects = list_prefix_objects(LAION_FMRI_BUCKET, "stimuli/")
+    sizes = {o["Key"]: o["Size"] for o in bucket_objects}
+
+    paths = {}
+    for name, csv in (
+        ("labels", labels_path(data_dir)),
+        ("dictionary", label_dictionary_path(data_dir)),
+    ):
+        paths[name] = csv
+        paths[f"{name}_json"] = csv.with_suffix(".json")
+
+    todo = []
+    for local in paths.values():
+        key = f"stimuli/{local.name}"
+        expected_size = sizes.get(key)
+        if expected_size is None:
+            raise RuntimeError(
+                f"Labels file {key!r} not found on "
+                f"s3://{LAION_FMRI_BUCKET}/. Has it been uploaded yet?"
+            )
+        if local.exists() and local.stat().st_size == expected_size:
+            continue
+        todo.append((key, local))
+
+    if not todo:
+        print("[laion-fmri] labels already up to date.")
+        return paths
+
+    print(f"[laion-fmri] Downloading {len(todo)} label file(s):")
+    progress = DownloadProgress(
+        "labels", len(todo), sum(sizes[key] for key, _ in todo),
+    )
+    try:
+        for key, local in todo:
+            download_key(LAION_FMRI_BUCKET, key, local)
+            progress.advance(sizes[key])
+    finally:
+        progress.close()
+
+    return paths
 
 
 # ── Public entry point ──────────────────────────────────────────

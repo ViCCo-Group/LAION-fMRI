@@ -149,6 +149,14 @@ def main(argv=None):
         help="Download per-stimulus captions (public, no DUA).",
     )
 
+    subparsers.add_parser(
+        "download-labels",
+        help=(
+            "Download per-stimulus labels and the label dictionary "
+            "(public, no DUA, ~16 MB)."
+        ),
+    )
+
     download_raw_parser = subparsers.add_parser(
         "download-raw",
         help=(
@@ -238,6 +246,8 @@ def main(argv=None):
             _handle_download_segmentations(args)
         elif args.command == "download-captions":
             _handle_download_captions(args)
+        elif args.command == "download-labels":
+            _handle_download_labels(args)
         elif args.command == "download-raw":
             _handle_download_raw(args)
         elif args.command == "download-mapping":
@@ -317,6 +327,12 @@ def _handle_download_captions(args):
     """Handle the download-captions subcommand."""
     from laion_fmri.download import download_captions
     download_captions()
+
+
+def _handle_download_labels(args):
+    """Handle the download-labels subcommand."""
+    from laion_fmri.download import download_labels
+    download_labels()
 
 
 def _handle_download_raw(args):

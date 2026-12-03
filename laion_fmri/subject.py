@@ -1785,33 +1785,58 @@ class _SubjectLabels:
     """``sub.labels`` namespace: per-trial image labels.
 
     Trial indices are global (rows of :attr:`Subject.metadata`). The
-    ``seen_by`` and ``max_rank`` filters work as in
+    ``seen_by``, ``max_rank`` and ``word_list`` filters work as in
     :meth:`laion_fmri.labels.Labels.get`.
 
     Note that the events files have a column named ``label`` that holds
     the image name; it is unrelated to these labels.
+
+    Needs only the public labels files (``laion-fmri download-labels``),
+    not the stimulus images.
     """
 
     def __init__(self, subject):
         self._subject = subject
+        self._reader = None
 
-    def list(self, trial_idx, *, seen_by=None, max_rank=None):
+    def _labels(self):
+        """The :class:`~laion_fmri.labels.Labels` reader (cached).
+
+        Reuses ``stim.labels`` if the subject's stimulus handle is
+        already open. Otherwise reads the labels files directly, so
+        labels and trial masks work without the stimulus images.
+        """
+        if self._reader is None:
+            stim = self._subject._stim_handle
+            if stim is not None:
+                self._reader = stim.labels
+            else:
+                from laion_fmri.labels import Labels
+                self._reader = Labels(data_dir=self._subject._data_dir)
+        return self._reader
+
+    def list(self, trial_idx, *, seen_by=None, max_rank=None,
+             word_list=None):
         """Labels of the image shown on ``trial_idx``, rank 1 first."""
         name = self._subject.metadata.iloc[int(trial_idx)]["image_name"]
-        return self._subject._stim().labels.list(
-            name, seen_by=seen_by, max_rank=max_rank,
+        return self._labels().list(
+            name, seen_by=seen_by, max_rank=max_rank, word_list=word_list,
         )
 
-    def for_image(self, trial_idx, *, seen_by=None, max_rank=None):
+    def for_image(self, trial_idx, *, seen_by=None, max_rank=None,
+                  word_list=None):
         """Label rows (with ratings) of the image shown on ``trial_idx``."""
         name = self._subject.metadata.iloc[int(trial_idx)]["image_name"]
-        return self._subject._stim().labels.get(
-            name, seen_by=seen_by, max_rank=max_rank,
+        return self._labels().get(
+            name, seen_by=seen_by, max_rank=max_rank, word_list=word_list,
         )
 
-    def trial_mask(self, label, *, session=None, seen_by=None,
-                   max_rank=None):
-        """Boolean mask of the trials whose image carries ``label``.
+    def trial_mask(self, label=None, *, category=None, session=None,
+                   seen_by=None, max_rank=None, word_list=None):
+        """Boolean mask of the trials whose image carries a label.
+
+        Give exactly one of ``label`` and ``category``, as in
+        :meth:`laion_fmri.labels.Labels.images_with`.
 
         With ``session`` the mask has one entry per trial of that
         session, in the row order of :meth:`Subject.get_betas` for that
@@ -1820,9 +1845,13 @@ class _SubjectLabels:
 
         Parameters
         ----------
-        label : str
+        label : str, optional
             One label, matched exactly; see
             :meth:`laion_fmri.labels.Labels.images_with`.
+        category : str, optional
+            A category such as ``"dog"`` or ``"food"``, or the alias
+            ``"people"``: matches the category word and every label
+            under it.
         session : str, optional
             Session ID such as ``"ses-01"``.
         seen_by : {"most", "half", "few", "none"}, optional
@@ -1831,6 +1860,10 @@ class _SubjectLabels:
         max_rank : int, optional
             Count a trial only if ``label`` has ``label_idx <=
             max_rank`` on its image.
+        word_list : {"THINGS", "MSCOCO", "LAION", "human", "author"}, optional
+            Match only labels of this word list; with ``"THINGS"`` or
+            ``"MSCOCO"``, ``label`` is a THINGS or MS-COCO name. See
+            :meth:`laion_fmri.labels.Labels.images_with`.
 
         Returns
         -------
@@ -1839,7 +1872,10 @@ class _SubjectLabels:
         Raises
         ------
         KeyError
-            If no image carries ``label``.
+            If no image carries ``label``, or ``category`` is not a
+            category.
+        TypeError
+            If neither or both of ``label`` and ``category`` are given.
         ValueError
             If ``session`` is not a session of this subject, or a filter
             value is invalid.
@@ -1857,6 +1893,8 @@ class _SubjectLabels:
         >>> mask = sub.labels.trial_mask("dog", session="ses-01",
         ...                              seen_by="most")
         >>> dog_betas = betas[mask]
+        >>> people = sub.labels.trial_mask(category="people",
+        ...                                session="ses-01")
         """
         meta = self._subject.metadata
         if session is not None:
@@ -1867,7 +1905,8 @@ class _SubjectLabels:
                     f"{self._subject.subject_id}; available: {sessions}."
                 )
             meta = _filter_metadata(meta, session)
-        images = self._subject._stim().labels.images_with(
-            label, seen_by=seen_by, max_rank=max_rank,
+        images = self._labels().images_with(
+            label, category=category, seen_by=seen_by, max_rank=max_rank,
+            word_list=word_list,
         )
         return meta["image_name"].isin(set(images)).to_numpy()

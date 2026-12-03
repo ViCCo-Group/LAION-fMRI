@@ -13,6 +13,7 @@ from laion_fmri.download import (
     accept_licenses,
     download,
     download_captions,
+    download_labels,
     download_mapping,
     download_raw,
 )
@@ -427,6 +428,91 @@ def test_download_captions_fetches_public_csv(configured_env):
         "stimuli/task-images_desc-captions.csv",
         path,
     )
+
+
+_LABEL_KEYS = (
+    "stimuli/task-images_desc-labels.csv",
+    "stimuli/task-images_desc-labels.json",
+    "stimuli/task-images_desc-labeldictionary.csv",
+    "stimuli/task-images_desc-labeldictionary.json",
+)
+
+
+def _label_listing(sizes=None):
+    """Fake S3 listing of the four label files (size 10 by default)."""
+    sizes = sizes or {}
+    return [{"Key": k, "Size": sizes.get(k, 10)} for k in _LABEL_KEYS]
+
+
+def test_download_labels_fetches_all_four_files(configured_env):
+    with patch("laion_fmri.download.accept_license") as mock_accept, patch(
+        "laion_fmri.download.list_prefix_objects",
+        return_value=_label_listing(),
+    ), patch("laion_fmri.download.download_key") as mock_download:
+        paths = download_labels(data_dir=str(configured_env))
+
+    mock_accept.assert_called_once()
+    stimuli = configured_env / "stimuli"
+    assert paths == {
+        "labels": stimuli / "task-images_desc-labels.csv",
+        "labels_json": stimuli / "task-images_desc-labels.json",
+        "dictionary": stimuli / "task-images_desc-labeldictionary.csv",
+        "dictionary_json": stimuli / "task-images_desc-labeldictionary.json",
+    }
+    calls = mock_download.call_args_list
+    assert sorted(c.args[1] for c in calls) == sorted(_LABEL_KEYS)
+    for c in calls:
+        bucket, key, local = c.args
+        assert bucket == "laion-fmri"
+        assert local == stimuli / key.split("/")[-1]
+
+
+def test_download_labels_skips_files_already_up_to_date(configured_env):
+    stimuli = configured_env / "stimuli"
+    stimuli.mkdir()
+    # Right size: skipped. Wrong size: fetched again.
+    (stimuli / "task-images_desc-labels.csv").write_bytes(b"x" * 10)
+    (stimuli / "task-images_desc-labels.json").write_bytes(b"x" * 3)
+    with patch("laion_fmri.download.accept_license"), patch(
+        "laion_fmri.download.list_prefix_objects",
+        return_value=_label_listing(),
+    ), patch("laion_fmri.download.download_key") as mock_download:
+        download_labels(data_dir=str(configured_env))
+
+    fetched = sorted(c.args[1] for c in mock_download.call_args_list)
+    assert fetched == sorted(_LABEL_KEYS[1:])
+
+
+def test_download_labels_does_nothing_when_up_to_date(
+    configured_env, capsys,
+):
+    stimuli = configured_env / "stimuli"
+    stimuli.mkdir()
+    for key in _LABEL_KEYS:
+        (stimuli / key.split("/")[-1]).write_bytes(b"x" * 10)
+    with patch("laion_fmri.download.accept_license"), patch(
+        "laion_fmri.download.list_prefix_objects",
+        return_value=_label_listing(),
+    ), patch("laion_fmri.download.download_key") as mock_download:
+        paths = download_labels(data_dir=str(configured_env))
+
+    mock_download.assert_not_called()
+    assert "labels already up to date" in capsys.readouterr().out
+    assert len(paths) == 4
+
+
+def test_download_labels_raises_when_a_file_is_missing_on_s3(
+    configured_env,
+):
+    listing = [o for o in _label_listing() if "labeldictionary.json"
+               not in o["Key"]]
+    with patch("laion_fmri.download.accept_license"), patch(
+        "laion_fmri.download.list_prefix_objects", return_value=listing,
+    ), patch("laion_fmri.download.download_key") as mock_download:
+        with pytest.raises(RuntimeError, match="labeldictionary.json"):
+            download_labels(data_dir=str(configured_env))
+
+    mock_download.assert_not_called()
 
 
 # ── CC0 license prompt ────────────────────────────────────────
