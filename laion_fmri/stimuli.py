@@ -12,6 +12,7 @@ that is attached *per stimulus image*:
 * ``stim.embeddings``    -- pretrained image embeddings (CLIP, DINOv2, …)
 * ``stim.segmentations`` -- object-level segmentation masks
 * ``stim.captions``      -- human + AI captions (text)
+* ``stim.labels``        -- rank-ordered labels per image (text)
 
 The auxiliary modalities (``embeddings``, ``segmentations``, ``captions``)
 are lazy: their files are not opened until you touch them, and they remain
@@ -49,6 +50,7 @@ from laion_fmri.config import get_data_dir
 if TYPE_CHECKING:
     from laion_fmri.captions import Captions
     from laion_fmri.embeddings import Embeddings
+    from laion_fmri.labels import Labels
     from laion_fmri.segmentations import Segmentations
 
 
@@ -286,6 +288,16 @@ class Stimuli:
         """
         from laion_fmri.captions import Captions
         return Captions(data_dir=self.data_dir)
+
+    @cached_property
+    def labels(self) -> "laion_fmri.labels.Labels":
+        """Per-stimulus labels (5 to 15 per image, rank-ordered).
+
+        Lazily reads ``task-images_desc-labels.csv``. Raises
+        :class:`FileNotFoundError` if the labels file is missing.
+        """
+        from laion_fmri.labels import Labels
+        return Labels(data_dir=self.data_dir)
 
     # ── internals ─────────────────────────────────────────────
 

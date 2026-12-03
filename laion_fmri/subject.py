@@ -191,6 +191,7 @@ class Subject:
         self._embeddings_ns = _SubjectEmbeddings(self)
         self._segmentations_ns = _SubjectSegmentations(self)
         self._captions_ns = _SubjectCaptions(self)
+        self._labels_ns = _SubjectLabels(self)
 
     @property
     def subject_id(self):
@@ -1430,6 +1431,11 @@ class Subject:
         """Per-trial human captions, plus shared non-OOD AI captions."""
         return self._captions_ns
 
+    @property
+    def labels(self):
+        """Per-trial image labels, and trial masks to select betas by label."""
+        return self._labels_ns
+
     # ── Stimulus-side internals ─────────────────────────────────
 
     def _stim(self):
@@ -1773,3 +1779,95 @@ class _SubjectCaptions:
         """Caption table slice for the image shown on ``trial_idx``."""
         name = self._subject.metadata.iloc[int(trial_idx)]["image_name"]
         return self._subject._stim().captions.get(name)
+
+
+class _SubjectLabels:
+    """``sub.labels`` namespace: per-trial image labels.
+
+    Trial indices are global (rows of :attr:`Subject.metadata`). The
+    ``seen_by`` and ``max_rank`` filters work as in
+    :meth:`laion_fmri.labels.Labels.get`.
+
+    Note that the events files have a column named ``label`` that holds
+    the image name; it is unrelated to these labels.
+    """
+
+    def __init__(self, subject):
+        self._subject = subject
+
+    def list(self, trial_idx, *, seen_by=None, max_rank=None):
+        """Labels of the image shown on ``trial_idx``, rank 1 first."""
+        name = self._subject.metadata.iloc[int(trial_idx)]["image_name"]
+        return self._subject._stim().labels.list(
+            name, seen_by=seen_by, max_rank=max_rank,
+        )
+
+    def for_image(self, trial_idx, *, seen_by=None, max_rank=None):
+        """Label rows (with ratings) of the image shown on ``trial_idx``."""
+        name = self._subject.metadata.iloc[int(trial_idx)]["image_name"]
+        return self._subject._stim().labels.get(
+            name, seen_by=seen_by, max_rank=max_rank,
+        )
+
+    def trial_mask(self, label, *, session=None, seen_by=None,
+                   max_rank=None):
+        """Boolean mask of the trials whose image carries ``label``.
+
+        With ``session`` the mask has one entry per trial of that
+        session, in the row order of :meth:`Subject.get_betas` for that
+        session, so ``betas[mask]`` keeps the matching trials. Without
+        ``session`` it covers every trial of :attr:`Subject.metadata`.
+
+        Parameters
+        ----------
+        label : str
+            One label, matched exactly; see
+            :meth:`laion_fmri.labels.Labels.images_with`.
+        session : str, optional
+            Session ID such as ``"ses-01"``.
+        seen_by : {"most", "half", "few", "none"}, optional
+            Count a trial only if ``label`` is rated at least this
+            surely on its image. Author labels always count.
+        max_rank : int, optional
+            Count a trial only if ``label`` has ``label_idx <=
+            max_rank`` on its image.
+
+        Returns
+        -------
+        numpy.ndarray of bool
+
+        Raises
+        ------
+        KeyError
+            If no image carries ``label``.
+        ValueError
+            If ``session`` is not a session of this subject, or a filter
+            value is invalid.
+
+        Notes
+        -----
+        If you load betas with ``stimuli="shared"`` or ``"unique"``, the
+        rows are a subset of the session's trials. Build the mask for
+        the whole session and combine it with the same subset, or index
+        the full-session betas.
+
+        Examples
+        --------
+        >>> betas = sub.get_betas("ses-01")
+        >>> mask = sub.labels.trial_mask("dog", session="ses-01",
+        ...                              seen_by="most")
+        >>> dog_betas = betas[mask]
+        """
+        meta = self._subject.metadata
+        if session is not None:
+            sessions = self._subject.get_sessions()
+            if session not in sessions:
+                raise ValueError(
+                    f"Unknown session {session!r} for "
+                    f"{self._subject.subject_id}; available: {sessions}."
+                )
+            meta = _filter_metadata(meta, session)
+        images = self._subject._stim().labels.images_with(
+            label, seen_by=seen_by, max_rank=max_rank,
+        )
+        return meta["image_name"].isin(set(images)).to_numpy()
