@@ -1,10 +1,10 @@
 """Access the per-stimulus labels for the LAION-fMRI images.
 
 Every stimulus image carries 5 to 15 labels: words or short phrases
-naming what is in the image. Each label was rated in an online study in
-which several raters saw the image and clicked it if the label fit. The
-labels of an image are ranked: label ``1`` is the one raters saw most
-surely.
+naming what is in the image. Each label was rated in an online task
+built like a captcha: raters saw one label above a grid of 4 to 20
+images and clicked every image the label fit. The labels of an image
+are ranked: label ``1`` is the one raters saw most surely.
 
 Files on disk:
 
@@ -327,7 +327,10 @@ class Labels:
         self._rows_by_image: dict[str, object] | None = None
         self._image_order: list[str] | None = None
         self._image_pos: dict[str, int] = {}
-        # The dictionary is read only when a category is used.
+        # The dictionary is read on first use: by category searches,
+        # word lists and the dictionary helpers. A label search reads it
+        # only if the file is there, to warn when the label is also a
+        # category.
         self._dict_path = label_dictionary_path(self.data_dir)
         self._dictionary: pd.DataFrame | None = None
         self._members: dict[str, list[str]] | None = None
@@ -406,6 +409,9 @@ class Labels:
         ValueError, TypeError
             If ``seen_by``, ``max_rank`` or ``word_list`` is not a valid
             value.
+        FileNotFoundError
+            If ``word_list`` is used and the label dictionary file is
+            missing (it says which list each label comes from).
         """
         names = self._word_list_names(word_list)
         positions = self._positions(image_name)
@@ -435,6 +441,7 @@ class Labels:
         labels are given by their THINGS or MS-COCO names, each name
         once.
 
+        >>> name = "shared_12rep_LAION_cluster_1003_i0.jpg"
         >>> stim.labels.list(name, seen_by="most")   # surest labels only
         >>> stim.labels.list(name, max_rank=3)       # the first three
         >>> stim.labels.list(name, word_list="THINGS")
@@ -443,6 +450,8 @@ class Labels:
         ------
         KeyError
             If the image has no labels.
+        ValueError, TypeError, FileNotFoundError
+            As in :meth:`get`.
         """
         rows = self.get(
             image_name, seen_by=seen_by, max_rank=max_rank,
@@ -512,10 +521,14 @@ class Labels:
             If no image carries ``label``, or ``category`` is not a
             category. The message names close matches.
         TypeError
-            If neither or both of ``label`` and ``category`` are given.
+            If neither or both of ``label`` and ``category`` are given,
+            or the one given is not a string.
+        ValueError
+            If ``seen_by``, ``max_rank`` or ``word_list`` is not a valid
+            value.
         FileNotFoundError
-            If ``category`` is used and the label dictionary file is
-            missing.
+            If ``category`` or ``word_list`` is used and the label
+            dictionary file is missing.
 
         Warns
         -----
@@ -574,8 +587,8 @@ class Labels:
         """The categories a label belongs to, as listed in the dictionary.
 
         THINGS categories first, then LAION ones, in file order. Only
-        the direct categories: ``"beagle"`` gives ``["dog"]``, not also
-        ``"animal"``. Empty for labels without a category (e.g. the
+        the direct categories: ``"chihuahua (dog)"`` gives ``["dog"]``,
+        not also ``"animal"``. Empty for labels without a category (e.g. the
         author labels).
 
         >>> stim.labels.categories_of("dog")
@@ -586,6 +599,10 @@ class Labels:
         KeyError
             If ``label`` is not in the dictionary. The message names
             close matches.
+        TypeError
+            If ``label`` is not a string.
+        FileNotFoundError
+            If the label dictionary file is missing.
         """
         if not isinstance(label, str):
             raise TypeError(
@@ -627,6 +644,8 @@ class Labels:
         KeyError
             If ``category`` is not a category. The message names close
             categories.
+        FileNotFoundError
+            If the label dictionary file is missing.
         """
         found = self._labels_under(category)
         names = self._word_list_names(word_list)

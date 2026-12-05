@@ -1791,13 +1791,57 @@ class _SubjectLabels:
     Note that the events files have a column named ``label`` that holds
     the image name; it is unrelated to these labels.
 
-    Needs only the public labels files (``laion-fmri download-labels``),
-    not the stimulus images.
+    Needs only the public labels files (``laion-fmri download-labels``)
+    and the subject's trial TSVs, not the stimulus images or the
+    stimulus metadata CSV.
     """
 
     def __init__(self, subject):
         self._subject = subject
         self._reader = None
+        self._images_cache = {}
+
+    def _session_images(self, session):
+        """Image name of every trial of ``session``, in beta row order.
+
+        Uses :attr:`Subject.metadata` if it is already built. Otherwise
+        reads the session's trial TSV, naming each trial's image by the
+        same rule as the trial table.
+        """
+        if session not in self._images_cache:
+            meta = self._subject._trial_table_cache
+            if meta is not None:
+                names = meta.loc[meta["session"] == session, "image_name"]
+            else:
+                trials = self._subject.get_trial_info(session=session)
+                if "label" in trials.columns:
+                    names = trials["label"]
+                elif "stimulus_id" in trials.columns:
+                    names = trials["stimulus_id"]
+                else:
+                    raise ValueError(
+                        f"Trial info for {session} has neither 'label' "
+                        "nor 'stimulus_id'; cannot map trials to stimuli."
+                    )
+            self._images_cache[session] = names.astype(str).to_numpy()
+        return self._images_cache[session]
+
+    def _trial_images(self, session=None):
+        """Image names of the trials of ``session``, or of every trial
+        (the rows of :attr:`Subject.metadata`) if ``session`` is None."""
+        if session is not None:
+            return self._session_images(session)
+        parts = [self._session_images(s)
+                 for s in self._subject.get_sessions()]
+        return np.concatenate(parts) if parts else np.array([], dtype=str)
+
+    def _check_session(self, session):
+        sessions = self._subject.get_sessions()
+        if session not in sessions:
+            raise ValueError(
+                f"Unknown session {session!r} for "
+                f"{self._subject.subject_id}; available: {sessions}."
+            )
 
     def _labels(self):
         """The :class:`~laion_fmri.labels.Labels` reader (cached).
@@ -1818,7 +1862,7 @@ class _SubjectLabels:
     def list(self, trial_idx, *, seen_by=None, max_rank=None,
              word_list=None):
         """Labels of the image shown on ``trial_idx``, rank 1 first."""
-        name = self._subject.metadata.iloc[int(trial_idx)]["image_name"]
+        name = self._trial_images()[int(trial_idx)]
         return self._labels().list(
             name, seen_by=seen_by, max_rank=max_rank, word_list=word_list,
         )
@@ -1826,7 +1870,7 @@ class _SubjectLabels:
     def for_image(self, trial_idx, *, seen_by=None, max_rank=None,
                   word_list=None):
         """Label rows (with ratings) of the image shown on ``trial_idx``."""
-        name = self._subject.metadata.iloc[int(trial_idx)]["image_name"]
+        name = self._trial_images()[int(trial_idx)]
         return self._labels().get(
             name, seen_by=seen_by, max_rank=max_rank, word_list=word_list,
         )
@@ -1841,7 +1885,10 @@ class _SubjectLabels:
         With ``session`` the mask has one entry per trial of that
         session, in the row order of :meth:`Subject.get_betas` for that
         session, so ``betas[mask]`` keeps the matching trials. Without
-        ``session`` it covers every trial of :attr:`Subject.metadata`.
+        ``session`` it covers every trial of the subject, sessions in
+        :meth:`Subject.get_sessions` order (the rows of
+        :attr:`Subject.metadata`). Needs the labels files and the trial
+        TSVs, not the stimulus images or the stimulus metadata CSV.
 
         Parameters
         ----------
@@ -1875,10 +1922,16 @@ class _SubjectLabels:
             If no image carries ``label``, or ``category`` is not a
             category.
         TypeError
-            If neither or both of ``label`` and ``category`` are given.
+            If neither or both of ``label`` and ``category`` are given,
+            or the one given is not a string.
         ValueError
             If ``session`` is not a session of this subject, or a filter
             value is invalid.
+        FileNotFoundError
+            If the labels files are missing (``laion-fmri
+            download-labels``).
+        DataNotDownloadedError
+            If a needed trial TSV is missing.
 
         Notes
         -----
@@ -1896,17 +1949,10 @@ class _SubjectLabels:
         >>> people = sub.labels.trial_mask(category="people",
         ...                                session="ses-01")
         """
-        meta = self._subject.metadata
         if session is not None:
-            sessions = self._subject.get_sessions()
-            if session not in sessions:
-                raise ValueError(
-                    f"Unknown session {session!r} for "
-                    f"{self._subject.subject_id}; available: {sessions}."
-                )
-            meta = _filter_metadata(meta, session)
+            self._check_session(session)
         images = self._labels().images_with(
             label, category=category, seen_by=seen_by, max_rank=max_rank,
             word_list=word_list,
         )
-        return meta["image_name"].isin(set(images)).to_numpy()
+        return np.isin(self._trial_images(session), list(images))

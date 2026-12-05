@@ -7,7 +7,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from laion_fmri._paths import label_dictionary_path, labels_path
+from laion_fmri._errors import DataNotDownloadedError
+from laion_fmri._paths import (
+    label_dictionary_path,
+    labels_path,
+    stimuli_h5_path,
+    stimuli_metadata_path,
+    trialinfo_path,
+)
 from laion_fmri.labels import Labels
 from laion_fmri.stimuli import Stimuli
 from laion_fmri.subject import load_subject
@@ -970,3 +977,175 @@ def test_stim_without_labels_file_still_works(synthetic_data_dir):
     assert len(stim.images) == len(stim.metadata)
     with pytest.raises(FileNotFoundError, match="download-labels"):
         _ = stim.labels
+
+
+# ── sub.labels with and without the stimulus files ────────────
+
+# What a user may have downloaded besides the labels and trial TSVs:
+#   tsv_only        no stimulus metadata CSV, no image HDF5
+#   csv_no_h5       the metadata CSV, no image HDF5
+#   full            both
+#   built_metadata  both, and sub.metadata was already built
+SETUPS = ["tsv_only", "csv_no_h5", "full", "built_metadata"]
+
+
+def _setup_subject(data_dir, setup, monkeypatch, with_labels=True):
+    """sub-01 with the labels files and only the stimulus files of
+    ``setup``."""
+    if with_labels:
+        _write_labels(data_dir, CATEGORY_CSV)
+        _write_dictionary(data_dir)
+    if setup in ("tsv_only", "csv_no_h5"):
+        stimuli_h5_path(data_dir).unlink()
+    if setup == "tsv_only":
+        stimuli_metadata_path(data_dir).unlink()
+    config_home = data_dir / ".." / f"{setup}_cfg"
+    config_home.mkdir(exist_ok=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
+    from laion_fmri.config import dataset_initialize
+    dataset_initialize(str(data_dir))
+    sub = load_subject("sub-01")
+    if setup == "built_metadata":
+        assert len(sub.metadata) > 0
+
+        def no_tsv(*args, **kwargs):
+            raise AssertionError("trial TSV read although sub.metadata "
+                                 "is built")
+
+        monkeypatch.setattr(sub, "get_trial_info", no_tsv)
+    return sub
+
+
+PEOPLE = {"stim_001", "stim_002", "stim_004"}
+N_SESSION_TRIALS = N_STIMULI * N_REPS_PER_STIMULUS
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_sub_labels_give_the_same_result_in_every_setup(
+    synthetic_data_dir, monkeypatch, setup,
+):
+    sub = _setup_subject(synthetic_data_dir, setup, monkeypatch)
+    sessions = sub.get_sessions()
+    assert len(sessions) == 2
+    expected = _expected_session_mask(PEOPLE)
+    for ses in sessions:
+        mask = sub.labels.trial_mask(category="people", session=ses)
+        assert mask.dtype == bool
+        np.testing.assert_array_equal(mask, expected)
+    np.testing.assert_array_equal(
+        sub.labels.trial_mask(category="people"),
+        np.tile(expected, len(sessions)),
+    )
+    np.testing.assert_array_equal(
+        sub.labels.trial_mask("cat", session=sessions[1], seen_by="most"),
+        _expected_session_mask({"stim_004"}),
+    )
+    nothing = sub.labels.trial_mask("man", session=sessions[0],
+                                    seen_by="most")
+    assert nothing.dtype == bool and nothing.shape == (N_SESSION_TRIALS,)
+    assert not nothing.any()
+    assert sub.labels.list(1) == ["tree", "man"]
+    assert sub.labels.list(N_SESSION_TRIALS + 1) == ["tree", "man"]
+    assert sub.labels.list(np.int64(3), max_rank=1) == ["grass"]
+    rows = sub.labels.for_image(N_SESSION_TRIALS + 4)
+    assert rows["label"].tolist() == ["cat", "woman"]
+    with pytest.raises(IndexError):
+        sub.labels.list(len(sessions) * N_SESSION_TRIALS)
+    if setup != "built_metadata":
+        # the trial table and the stimulus files were never touched
+        assert sub._trial_table_cache is None
+        assert sub._stim_metadata_cache is None
+        assert sub._stim_handle is None
+
+
+@pytest.mark.parametrize("setup", SETUPS)
+def test_sub_labels_match_the_trial_table(
+    synthetic_data_dir, monkeypatch, setup,
+):
+    """Trial i of sub.labels is row i of sub.metadata (where it exists)."""
+    sub = _setup_subject(synthetic_data_dir, setup, monkeypatch)
+    if setup == "tsv_only":
+        with pytest.raises(FileNotFoundError, match="download-stimuli"):
+            _ = sub.metadata
+        return
+    meta = sub.metadata
+    labelled = meta["image_name"].isin(sub.labels._labels().images())
+    for i in np.flatnonzero(labelled.to_numpy()):
+        assert sub.labels.list(i) == sub.labels._labels().list(
+            meta["image_name"].iloc[i]
+        )
+
+
+@pytest.mark.parametrize("setup", ["tsv_only", "csv_no_h5"])
+def test_labels_reader_needs_no_images_but_stim_does(
+    synthetic_data_dir, monkeypatch, setup,
+):
+    _setup_subject(synthetic_data_dir, setup, monkeypatch)
+    assert Labels(data_dir=synthetic_data_dir).list("stim_001") == [
+        "tree", "man"]
+    with pytest.raises(FileNotFoundError):
+        Stimuli(data_dir=synthetic_data_dir)
+
+
+def test_sub_labels_read_the_real_bucket_schema(
+    synthetic_data_dir, monkeypatch,
+):
+    """Real events TSVs name the image in a ``label`` column."""
+    sub = _setup_subject(synthetic_data_dir, "tsv_only", monkeypatch)
+    for ses in sub.get_sessions():
+        path = trialinfo_path(synthetic_data_dir, "sub-01", ses)
+        trials = pd.read_csv(path, sep="\t")
+        trials = trials.rename(columns={"stimulus_id": "label"})
+        trials.to_csv(path, sep="\t", index=False)
+    sub = load_subject("sub-01")
+    np.testing.assert_array_equal(
+        sub.labels.trial_mask(category="people", session="ses-02"),
+        _expected_session_mask(PEOPLE),
+    )
+    assert sub.labels.list(N_SESSION_TRIALS + 1) == ["tree", "man"]
+
+
+def test_sub_labels_session_is_checked_first(
+    synthetic_data_dir, monkeypatch,
+):
+    """A wrong session is named even when nothing else is on disk."""
+    sub = _setup_subject(synthetic_data_dir, "tsv_only", monkeypatch,
+                         with_labels=False)
+    with pytest.raises(ValueError, match="Unknown session 'ses-99'"):
+        sub.labels.trial_mask("dog", session="ses-99")
+
+
+def test_sub_labels_without_labels_files_and_images(
+    synthetic_data_dir, monkeypatch,
+):
+    sub = _setup_subject(synthetic_data_dir, "tsv_only", monkeypatch,
+                         with_labels=False)
+    for call in (
+        lambda: sub.labels.trial_mask("dog", session="ses-01"),
+        lambda: sub.labels.trial_mask("dog"),
+        lambda: sub.labels.list(0),
+        lambda: sub.labels.for_image(0),
+    ):
+        with pytest.raises(FileNotFoundError, match="download-labels"):
+            call()
+
+
+def test_sub_labels_missing_or_unreadable_trial_tsv(
+    synthetic_data_dir, monkeypatch,
+):
+    sub = _setup_subject(synthetic_data_dir, "tsv_only", monkeypatch)
+    trialinfo_path(synthetic_data_dir, "sub-01", "ses-02").unlink()
+    np.testing.assert_array_equal(        # the other session still works
+        sub.labels.trial_mask(category="people", session="ses-01"),
+        _expected_session_mask(PEOPLE),
+    )
+    with pytest.raises(DataNotDownloadedError, match="--suffix trials"):
+        sub.labels.trial_mask(category="people", session="ses-02")
+    with pytest.raises(DataNotDownloadedError, match="--suffix trials"):
+        sub.labels.trial_mask(category="people")
+    path = trialinfo_path(synthetic_data_dir, "sub-01", "ses-01")
+    trials = pd.read_csv(path, sep="\t").drop(columns="stimulus_id")
+    trials.to_csv(path, sep="\t", index=False)
+    sub = load_subject("sub-01")
+    with pytest.raises(ValueError, match="neither 'label' nor"):
+        sub.labels.trial_mask(category="people", session="ses-01")
