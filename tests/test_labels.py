@@ -18,7 +18,7 @@ from laion_fmri._paths import (
 from laion_fmri.labels import Labels
 from laion_fmri.stimuli import Stimuli
 from laion_fmri.subject import load_subject
-from tests.conftest import N_REPS_PER_STIMULUS, N_STIMULI
+from tests.conftest import N_REPS_PER_STIMULUS, N_SHARED, N_STIMULI
 
 # Tiny labels file. Image names match the synthetic stimuli of conftest
 # (stim_000, ...). It holds the tricky cases on purpose:
@@ -770,6 +770,51 @@ def test_helpers_need_the_dictionary_file(search_labels):
             call()
 
 
+# ── find: how is a label spelled? ─────────────────────────────
+
+
+@pytest.mark.parametrize("text, word_list, expected", [
+    ("arrow", None, ["arrow", "arrow (weapon)"]),
+    ("ARROW", None, ["arrow", "arrow (weapon)"]),      # case ignored
+    ("(weapon)", None, ["arrow (weapon)"]),
+    ("walker", None, ["baby walker"]),
+    ("cook", None, ["cooker"]),
+    (" ", None, ["arrow (weapon)", "baby walker", "crock pot", "nail art"]),
+    ("zebra", None, []),
+    ("walker", "THINGS", ["walker2"]),                 # THINGS names
+    ("baby", "THINGS", []),                            # matched on them
+    ("cook", "things", ["cooker"]),                    # one id, once
+    ("o", "LAION", ["arrow", "crock pot"]),
+    ("bi", "MSCOCO", ["bicycle"]),
+    ("e", "author", ["circle", "red"]),
+])
+def test_find(wl_labels, text, word_list, expected):
+    assert wl_labels.find(text, word_list=word_list) == expected
+
+
+def test_find_only_labels_that_images_carry(cat_labels):
+    assert "gopher" in set(cat_labels.dictionary["label"])
+    assert cat_labels.find("goph") == []
+    assert cat_labels.find("goph", word_list="human") == []
+
+
+def test_find_errors(search_labels):
+    with pytest.raises(TypeError, match="string"):
+        search_labels.find(3)
+    with pytest.raises(TypeError, match="string"):
+        search_labels.find(None)
+    with pytest.raises(ValueError, match="empty"):
+        search_labels.find("")
+    assert search_labels.find("do") == ["dog"]        # no dictionary needed
+    with pytest.raises(FileNotFoundError, match="download-labels"):
+        search_labels.find("do", word_list="THINGS")
+
+
+def test_find_invalid_word_list(wl_labels):
+    with pytest.raises(ValueError, match="word_list"):
+        wl_labels.find("dog", word_list="WordNet")
+
+
 # ── Stimuli hub ───────────────────────────────────────────────
 
 
@@ -1149,3 +1194,86 @@ def test_sub_labels_missing_or_unreadable_trial_tsv(
     sub = load_subject("sub-01")
     with pytest.raises(ValueError, match="neither 'label' nor"):
         sub.labels.trial_mask(category="people", session="ses-01")
+
+
+# ── trial_mask: stimuli subsets and several sessions ──────────
+
+# Each synthetic session shows stim_000..stim_019 N_REPS_PER_STIMULUS
+# times; the first N_SHARED stimuli are shared.
+SHARED_TRIALS = np.array([
+    i < N_SHARED
+    for _ in range(N_REPS_PER_STIMULUS)
+    for i in range(N_STIMULI)
+])
+
+
+@pytest.mark.parametrize("stimuli", ["shared", "unique"])
+def test_trial_mask_with_stimuli_matches_get_betas(
+    synthetic_data_dir, monkeypatch, stimuli,
+):
+    sub = _setup_subject(synthetic_data_dir, "full", monkeypatch)
+    keep = SHARED_TRIALS if stimuli == "shared" else ~SHARED_TRIALS
+    whole = _expected_session_mask(PEOPLE)
+    for ses in sub.get_sessions():
+        betas = sub.get_betas(ses, stimuli=stimuli)
+        mask = sub.labels.trial_mask(category="people", session=ses,
+                                     stimuli=stimuli)
+        assert mask.dtype == bool
+        assert mask.shape == (betas.shape[0],)
+        np.testing.assert_array_equal(mask, whole[keep])
+        assert betas[mask].shape[0] == whole[keep].sum()
+    np.testing.assert_array_equal(
+        sub.labels.trial_mask(category="people", stimuli=stimuli),
+        np.tile(whole[keep], len(sub.get_sessions())),
+    )
+
+
+def test_trial_mask_shared_picks_the_right_betas(
+    synthetic_data_dir, monkeypatch,
+):
+    """betas(stimuli="shared")[mask] == betas()[full mask & shared]."""
+    sub = _setup_subject(synthetic_data_dir, "full", monkeypatch)
+    ses = sub.get_sessions()[0]
+    full_mask = sub.labels.trial_mask("cat", session=ses)
+    shared_mask = sub.labels.trial_mask("cat", session=ses,
+                                        stimuli="shared")
+    np.testing.assert_array_equal(
+        sub.get_betas(ses, stimuli="shared")[shared_mask],
+        sub.get_betas(ses)[full_mask & SHARED_TRIALS],
+    )
+
+
+def test_trial_mask_for_a_list_of_sessions(synthetic_data_dir, monkeypatch):
+    sub = _setup_subject(synthetic_data_dir, "full", monkeypatch)
+    sessions = sub.get_sessions()
+    masks = sub.labels.trial_mask("cat", session=sessions[::-1])
+    assert list(masks) == sessions[::-1]               # order as given
+    for ses in sessions:
+        np.testing.assert_array_equal(
+            masks[ses], sub.labels.trial_mask("cat", session=ses),
+        )
+    subsets = sub.labels.trial_mask("cat", session=tuple(sessions),
+                                    stimuli="shared")
+    betas = sub.get_betas(sessions, stimuli="shared")
+    assert set(subsets) == set(betas)
+    for ses in sessions:
+        assert subsets[ses].shape == (betas[ses].shape[0],)
+        np.testing.assert_array_equal(
+            subsets[ses],
+            sub.labels.trial_mask("cat", session=ses, stimuli="shared"),
+        )
+    assert sub.labels.trial_mask("cat", session=[]) == {}
+
+
+def test_trial_mask_checks_sessions_and_stimuli_first(
+    synthetic_data_dir, monkeypatch,
+):
+    """Bad sessions or stimuli are named before any file is read."""
+    sub = _setup_subject(synthetic_data_dir, "tsv_only", monkeypatch,
+                         with_labels=False)
+    with pytest.raises(ValueError, match="Unknown session 'ses-99'"):
+        sub.labels.trial_mask("dog", session=["ses-01", "ses-99"])
+    for session in ("ses-01", ["ses-01"], None):
+        with pytest.raises(ValueError,
+                           match="stimuli must be 'shared' or 'unique'"):
+            sub.labels.trial_mask("dog", session=session, stimuli="all")

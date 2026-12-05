@@ -98,6 +98,11 @@ The dictionary and its categories:
 >>> stim.labels.categories_of("dog")    # ['animal', 'pet', 'domestic animal']
 >>> stim.labels.members("dog")          # "dog" and every label under it
 
+How a label is spelled (every label that contains the text):
+
+>>> stim.labels.find("walker")
+['baby walker', 'walker (mobility aid)']
+
 For the trials of one participant, see ``sub.labels``
 (:meth:`~laion_fmri.subject.Subject.labels`).
 """
@@ -554,6 +559,57 @@ class Labels:
         )
         # Sorted by rank first, so the first row of an image is its best.
         return rows["image_name"].drop_duplicates().tolist()
+
+    def find(self, text: str, *, word_list: str | None = None) -> list[str]:
+        """Labels that contain ``text``, case ignored, sorted.
+
+        A quick way to see how a label is spelled before searching with
+        :meth:`images_with`. Only labels that some image carries are
+        listed.
+
+        Parameters
+        ----------
+        text : str
+            Part of a label, e.g. ``"walker"`` or ``"(dog)"``.
+        word_list : {"THINGS", "MSCOCO", "LAION", "human", "author"}, optional
+            Look only at the labels of this word list, as in :meth:`get`.
+            With ``"THINGS"`` or ``"MSCOCO"``, ``text`` is matched
+            against their THINGS or MS-COCO names, and those names are
+            returned, each once.
+
+        Returns
+        -------
+        list of str
+            Empty if no label contains ``text``.
+
+        Raises
+        ------
+        TypeError
+            If ``text`` is not a string.
+        ValueError
+            If ``text`` is empty or ``word_list`` is not a word list.
+        FileNotFoundError
+            If ``word_list`` is used and the label dictionary file is
+            missing.
+
+        Examples
+        --------
+        >>> stim.labels.find("walker")
+        >>> stim.labels.find("(dog)")                   # the dog breeds
+        >>> stim.labels.find("walker", word_list="THINGS")
+        """
+        if not isinstance(text, str):
+            raise TypeError(f"text must be a string; got {text!r}.")
+        if text == "":
+            raise ValueError("text must not be empty.")
+        names = self._word_list_names(word_list)
+        carried = pd.unique(self.metadata["label"])
+        if names is not None:
+            carried = {names[label] for label in carried if label in names}
+        needle = text.casefold()
+        return sorted({
+            label for label in carried if needle in label.casefold()
+        })
 
     # ── dictionary and categories ─────────────────────────────
 

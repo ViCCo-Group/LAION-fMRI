@@ -1876,19 +1876,25 @@ class _SubjectLabels:
         )
 
     def trial_mask(self, label=None, *, category=None, session=None,
-                   seen_by=None, max_rank=None, word_list=None):
+                   stimuli=None, seen_by=None, max_rank=None,
+                   word_list=None):
         """Boolean mask of the trials whose image carries a label.
 
         Give exactly one of ``label`` and ``category``, as in
         :meth:`laion_fmri.labels.Labels.images_with`.
 
-        With ``session`` the mask has one entry per trial of that
-        session, in the row order of :meth:`Subject.get_betas` for that
-        session, so ``betas[mask]`` keeps the matching trials. Without
-        ``session`` it covers every trial of the subject, sessions in
-        :meth:`Subject.get_sessions` order (the rows of
-        :attr:`Subject.metadata`). Needs the labels files and the trial
-        TSVs, not the stimulus images or the stimulus metadata CSV.
+        The mask fits the betas you load with the same ``session`` and
+        ``stimuli``: it has one entry per row of
+        ``sub.get_betas(session, stimuli=stimuli)``, so ``betas[mask]``
+        keeps the matching trials. A list of sessions gives a
+        ``{session: mask}`` dict, as :meth:`Subject.get_betas` gives a
+        dict of betas. Without ``session`` the mask covers every trial
+        of the subject, sessions in :meth:`Subject.get_sessions` order
+        (the rows of :attr:`Subject.metadata`, or of their ``stimuli``
+        subset).
+
+        Needs the labels files and the trial TSVs, not the stimulus
+        images or the stimulus metadata CSV.
 
         Parameters
         ----------
@@ -1899,8 +1905,11 @@ class _SubjectLabels:
             A category such as ``"dog"`` or ``"food"``, or the alias
             ``"people"``: matches the category word and every label
             under it.
-        session : str, optional
-            Session ID such as ``"ses-01"``.
+        session : str or list of str, optional
+            Session ID such as ``"ses-01"``, or a list of them.
+        stimuli : {"shared", "unique"}, optional
+            Keep only the trials of shared or unique images, the same
+            trials ``sub.get_betas(session, stimuli=stimuli)`` keeps.
         seen_by : {"most", "half", "few", "none"}, optional
             Count a trial only if ``label`` is rated at least this
             surely on its image. Author labels always count.
@@ -1914,7 +1923,8 @@ class _SubjectLabels:
 
         Returns
         -------
-        numpy.ndarray of bool
+        numpy.ndarray of bool, or dict of str to numpy.ndarray
+            A dict keyed by session if ``session`` is a list.
 
         Raises
         ------
@@ -1925,20 +1935,14 @@ class _SubjectLabels:
             If neither or both of ``label`` and ``category`` are given,
             or the one given is not a string.
         ValueError
-            If ``session`` is not a session of this subject, or a filter
-            value is invalid.
+            If a session is not a session of this subject, ``stimuli``
+            is not ``"shared"`` or ``"unique"``, or a filter value is
+            invalid.
         FileNotFoundError
             If the labels files are missing (``laion-fmri
             download-labels``).
         DataNotDownloadedError
             If a needed trial TSV is missing.
-
-        Notes
-        -----
-        If you load betas with ``stimuli="shared"`` or ``"unique"``, the
-        rows are a subset of the session's trials. Build the mask for
-        the whole session and combine it with the same subset, or index
-        the full-session betas.
 
         Examples
         --------
@@ -1946,13 +1950,43 @@ class _SubjectLabels:
         >>> mask = sub.labels.trial_mask("dog", session="ses-01",
         ...                              seen_by="most")
         >>> dog_betas = betas[mask]
+        >>> shared = sub.get_betas("ses-01", stimuli="shared")
         >>> people = sub.labels.trial_mask(category="people",
-        ...                                session="ses-01")
+        ...                                session="ses-01",
+        ...                                stimuli="shared")
+        >>> people_betas = shared[people]
         """
-        if session is not None:
-            self._check_session(session)
-        images = self._labels().images_with(
+        several = isinstance(session, (list, tuple))
+        sessions = list(session) if several else [session]
+        for ses in sessions:
+            if ses is not None:
+                self._check_session(ses)
+        if stimuli not in (None, "shared", "unique"):
+            raise ValueError(
+                f"stimuli must be 'shared' or 'unique', got {stimuli!r}"
+            )
+        images = list(self._labels().images_with(
             label, category=category, seen_by=seen_by, max_rank=max_rank,
             word_list=word_list,
-        )
-        return np.isin(self._trial_images(session), list(images))
+        ))
+        if several:
+            return {
+                ses: self._session_mask(images, ses, stimuli)
+                for ses in sessions
+            }
+        if session is not None:
+            return self._session_mask(images, session, stimuli)
+        if stimuli is None:
+            return np.isin(self._trial_images(), images)
+        parts = [self._session_mask(images, ses, stimuli)
+                 for ses in self._subject.get_sessions()]
+        return np.concatenate(parts) if parts else np.array([], dtype=bool)
+
+    def _session_mask(self, images, session, stimuli):
+        """Mask of one session's trials (or their ``stimuli`` subset)."""
+        mask = np.isin(self._session_images(session), images)
+        if stimuli is not None:
+            mask = mask[self._subject._stimulus_trial_filter(
+                stimuli, session,
+            )]
+        return mask
