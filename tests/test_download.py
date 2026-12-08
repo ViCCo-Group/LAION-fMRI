@@ -1,3 +1,4 @@
+import hashlib
 import warnings
 from unittest.mock import call, patch
 
@@ -438,15 +439,24 @@ _LABEL_KEYS = (
 )
 
 
-def _label_listing(sizes=None):
-    """Fake S3 listing of the four label files (size 10 by default)."""
+def _label_listing(sizes=None, etags=None):
+    """Fake S3 listing of the four label files (size 10 by default,
+    no ETag unless given)."""
     sizes = sizes or {}
-    return [{"Key": k, "Size": sizes.get(k, 10)} for k in _LABEL_KEYS]
+    etags = etags or {}
+    return [
+        {"Key": k, "Size": sizes.get(k, 10), "ETag": etags.get(k, "")}
+        for k in _LABEL_KEYS
+    ]
+
+
+def _md5(data):
+    return hashlib.md5(data).hexdigest()
 
 
 def test_download_labels_fetches_all_four_files(configured_env):
     with patch("laion_fmri.download.accept_license") as mock_accept, patch(
-        "laion_fmri.download.list_prefix_objects",
+        "laion_fmri.download._list_label_objects",
         return_value=_label_listing(),
     ), patch("laion_fmri.download.download_key") as mock_download:
         paths = download_labels(data_dir=str(configured_env))
@@ -474,7 +484,7 @@ def test_download_labels_skips_files_already_up_to_date(configured_env):
     (stimuli / "task-images_desc-labels.csv").write_bytes(b"x" * 10)
     (stimuli / "task-images_desc-labels.json").write_bytes(b"x" * 3)
     with patch("laion_fmri.download.accept_license"), patch(
-        "laion_fmri.download.list_prefix_objects",
+        "laion_fmri.download._list_label_objects",
         return_value=_label_listing(),
     ), patch("laion_fmri.download.download_key") as mock_download:
         download_labels(data_dir=str(configured_env))
@@ -490,9 +500,10 @@ def test_download_labels_does_nothing_when_up_to_date(
     stimuli.mkdir()
     for key in _LABEL_KEYS:
         (stimuli / key.split("/")[-1]).write_bytes(b"x" * 10)
+    etags = {k: _md5(b"x" * 10) for k in _LABEL_KEYS}
     with patch("laion_fmri.download.accept_license"), patch(
-        "laion_fmri.download.list_prefix_objects",
-        return_value=_label_listing(),
+        "laion_fmri.download._list_label_objects",
+        return_value=_label_listing(etags=etags),
     ), patch("laion_fmri.download.download_key") as mock_download:
         paths = download_labels(data_dir=str(configured_env))
 
@@ -501,18 +512,100 @@ def test_download_labels_does_nothing_when_up_to_date(
     assert len(paths) == 4
 
 
+def test_download_labels_refetches_a_changed_file_of_the_same_size(
+    configured_env,
+):
+    # The S3 copy changed but kept its size: its MD5 ETag tells.
+    stimuli = configured_env / "stimuli"
+    stimuli.mkdir()
+    for key in _LABEL_KEYS:
+        (stimuli / key.split("/")[-1]).write_bytes(b"x" * 10)
+    etags = {k: _md5(b"x" * 10) for k in _LABEL_KEYS}
+    etags[_LABEL_KEYS[2]] = _md5(b"x" * 9 + b"y")
+    with patch("laion_fmri.download.accept_license"), patch(
+        "laion_fmri.download._list_label_objects",
+        return_value=_label_listing(etags=etags),
+    ), patch("laion_fmri.download.download_key") as mock_download:
+        download_labels(data_dir=str(configured_env))
+
+    fetched = [c.args[1] for c in mock_download.call_args_list]
+    assert fetched == [_LABEL_KEYS[2]]
+
+
+@pytest.mark.parametrize("etag", [
+    "0123456789abcdef0123456789abcdef-2",  # multipart upload
+    "",                                    # no ETag in the listing
+])
+def test_download_labels_falls_back_to_size_without_an_md5_etag(
+    configured_env, etag,
+):
+    stimuli = configured_env / "stimuli"
+    stimuli.mkdir()
+    for key in _LABEL_KEYS:
+        (stimuli / key.split("/")[-1]).write_bytes(b"x" * 10)
+    etags = {k: etag for k in _LABEL_KEYS}
+    with patch("laion_fmri.download.accept_license"), patch(
+        "laion_fmri.download._list_label_objects",
+        return_value=_label_listing(etags=etags),
+    ), patch("laion_fmri.download.download_key") as mock_download:
+        download_labels(data_dir=str(configured_env))
+
+    mock_download.assert_not_called()
+
+
 def test_download_labels_raises_when_a_file_is_missing_on_s3(
     configured_env,
 ):
     listing = [o for o in _label_listing() if "labeldictionary.json"
                not in o["Key"]]
     with patch("laion_fmri.download.accept_license"), patch(
-        "laion_fmri.download.list_prefix_objects", return_value=listing,
+        "laion_fmri.download._list_label_objects", return_value=listing,
     ), patch("laion_fmri.download.download_key") as mock_download:
         with pytest.raises(RuntimeError, match="labeldictionary.json"):
             download_labels(data_dir=str(configured_env))
 
     mock_download.assert_not_called()
+
+
+def test_download_labels_expands_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    with patch("laion_fmri.download.accept_license"), patch(
+        "laion_fmri.download._list_label_objects",
+        return_value=_label_listing(),
+    ), patch("laion_fmri.download.download_key") as mock_download:
+        paths = download_labels(data_dir="~/data")
+
+    stimuli = tmp_path / "data" / "stimuli"
+    assert paths["labels"] == stimuli / "task-images_desc-labels.csv"
+    assert all(c.args[2].parent == stimuli
+               for c in mock_download.call_args_list)
+
+
+def test_list_label_objects_keeps_size_and_etag():
+    from laion_fmri.download import _list_label_objects
+
+    stdout = (
+        '{"Contents": ['
+        '{"Key": "stimuli/task-images_desc-labels.csv", "Size": 16,'
+        ' "ETag": "\\"0123456789abcdef0123456789abcdef\\""},'
+        '{"Key": "stimuli/task-images_desc-labeldictionary.csv",'
+        ' "Size": 7, "ETag": "\\"abc-2\\""}]}'
+    )
+    with patch("laion_fmri.download._aws") as mock_aws:
+        mock_aws.return_value.stdout = stdout
+        listing = _list_label_objects()
+
+    args = mock_aws.call_args.args[0]
+    assert args[:2] == ["s3api", "list-objects-v2"]
+    assert args[args.index("--bucket") + 1] == "laion-fmri"
+    assert args[args.index("--prefix") + 1] == (
+        "stimuli/task-images_desc-label")
+    assert listing == [
+        {"Key": "stimuli/task-images_desc-labels.csv", "Size": 16,
+         "ETag": "0123456789abcdef0123456789abcdef"},
+        {"Key": "stimuli/task-images_desc-labeldictionary.csv", "Size": 7,
+         "ETag": "abc-2"},
+    ]
 
 
 # ── CC0 license prompt ────────────────────────────────────────

@@ -1,8 +1,12 @@
 """Download logic for the LAION-fMRI dataset."""
 
+import hashlib
+import json
+import re
 import sys
 import warnings
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from laion_fmri._constants import (
     ACCESS_SERVICE_URL,
@@ -29,6 +33,7 @@ from laion_fmri._paths import (
     stimuli_metadata_path,
 )
 from laion_fmri._progress import DownloadProgress
+from laion_fmri._s3_engine import _aws
 from laion_fmri._s3_engine import download_key, list_prefix_objects
 from laion_fmri._sources import LAION_FMRI_BUCKET
 from laion_fmri._stimulus_access import (  # noqa: F401
@@ -543,6 +548,49 @@ def download_captions(data_dir=None):
     return local
 
 
+# An ETag of 32 hex digits is the MD5 of the file (single-part upload).
+_MD5_ETAG = re.compile(r"[0-9a-f]{32}")
+
+
+def _list_label_objects():
+    """Size and ETag of the label files on S3.
+
+    The same ``aws s3api list-objects-v2`` call as
+    :func:`~laion_fmri._s3_engine.list_prefix_objects`, keeping the ETag
+    (without its quotes) that one drops.
+    """
+    result = _aws([
+        "s3api", "list-objects-v2",
+        "--bucket", LAION_FMRI_BUCKET,
+        "--prefix", "stimuli/task-images_desc-label",
+        "--output", "json",
+    ])
+    data = json.loads(result.stdout) if result.stdout.strip() else {}
+    return [
+        {"Key": obj["Key"], "Size": int(obj["Size"]),
+         "ETag": obj.get("ETag", "").strip('"')}
+        for obj in data.get("Contents", [])
+    ]
+
+
+def _md5(path):
+    digest = hashlib.md5(usedforsecurity=False)
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _matches_s3(local, size, etag):
+    """True if ``local`` is the S3 file: same size and, when the ETag is
+    the file's MD5, the same MD5. Other ETags (multipart uploads) are no
+    MD5 of the file, so then the size decides."""
+    if not local.exists() or local.stat().st_size != size:
+        return False
+    etag = (etag or "").lower()
+    return not _MD5_ETAG.fullmatch(etag) or _md5(local) == etag
+
+
 def download_labels(data_dir=None):
     """Download the per-stimulus labels and the label dictionary.
 
@@ -558,14 +606,17 @@ def download_labels(data_dir=None):
     subjects), shipped under the same CC0 license as the rest of the
     fMRI data: no Data Use Agreement, no signed URLs.
 
-    The download is **idempotent**: files whose local size matches the
-    S3 size are skipped, so re-running an interrupted transfer only
-    fetches what's missing.
+    The download is **idempotent**: files that match the S3 copy are
+    skipped, so re-running an interrupted transfer only fetches what's
+    missing. A file matches if it has the same size and, where S3 gives
+    the file's MD5 as its ETag, the same MD5, so a changed file of the
+    same size is fetched again.
 
     Parameters
     ----------
     data_dir : str or Path, optional
-        Override the configured data directory.
+        Override the configured data directory. A leading ``~`` stands
+        for the home folder.
 
     Returns
     -------
@@ -575,11 +626,13 @@ def download_labels(data_dir=None):
     """
     if data_dir is None:
         data_dir = get_data_dir()
+    data_dir = Path(data_dir).expanduser()
 
     accept_license()
 
-    bucket_objects = list_prefix_objects(LAION_FMRI_BUCKET, "stimuli/")
+    bucket_objects = _list_label_objects()
     sizes = {o["Key"]: o["Size"] for o in bucket_objects}
+    etags = {o["Key"]: o["ETag"] for o in bucket_objects}
 
     paths = {}
     for name, csv in (
@@ -598,7 +651,7 @@ def download_labels(data_dir=None):
                 f"Labels file {key!r} not found on "
                 f"s3://{LAION_FMRI_BUCKET}/. Has it been uploaded yet?"
             )
-        if local.exists() and local.stat().st_size == expected_size:
+        if _matches_s3(local, expected_size, etags[key]):
             continue
         todo.append((key, local))
 
