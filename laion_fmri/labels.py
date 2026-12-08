@@ -110,6 +110,7 @@ For the trials of one participant, see ``sub.labels``
 from __future__ import annotations
 
 import difflib
+import re
 import warnings
 from pathlib import Path
 
@@ -149,6 +150,176 @@ _DICTIONARY_OPTIONAL = (
 #: category in the files.
 CATEGORY_ALIASES = {"people": ("human", "group of people")}
 
+# Hand exclusions for category searches, of two kinds.
+#
+# Nesting: two rows that each fit are joined through a word with two
+# meanings. The label "cat" is a pet, and the category "cat" also holds
+# the tiger, so "pet" would reach the tiger. The left category leaves
+# out the labels it would reach that way. The dictionary file cannot
+# solve these without renaming a label, so they apply to every version
+# of the file.
+_NESTING_EXCLUSIONS = {
+    # The label "container" is the shipping container; the category
+    # "container" holds every kind of container.
+    "shipping crate": {
+        "ball pit", "barrel", "basket", "bento box", "bin", "bird feeder",
+        "birdcage", "bottle", "box", "bucket", "cage", "can", "canister",
+        "capsule", "cardboard box", "carrying case", "carton", "cd case",
+        "chalice", "crate", "cup", "decanter", "egg carton", "flask",
+        "flowerpot", "hatbox", "honeypot", "instrument case", "jar", "jug",
+        "keg", "koozie (drink sleeve)", "mailbox", "matchbox", "mesh bag",
+        "mug", "oilcan", "paper bag", "pet bowl", "phone case", "pill bottle",
+        "pizza box", "plastic bag", "pottery", "propane tank",
+        "shopping basket", "spray bottle", "spray can", "takeout container",
+        "tank (container)", "thermos", "tin box", "toiletry bag",
+        "trunk (luggage)", "tube", "tupperware", "urn", "vat", "wine bottle",
+    },
+    "pet": {"cheetah", "cougar", "leopard", "panther", "tiger"},   # via cat
+    "food": {"pinecone"},                          # via seed
+    "lighting": {"wax"},                           # via candle
+    "home decor": {"wax"},                         # via candle
+    "personal hygiene item": {"bubble"},           # via soap
+    "legume": {"coffee bean"},                     # via bean
+    "kitchen tool": {"machete"},                   # via knife
+}
+
+# Misfiled in earlier versions of the dictionary file: the label's own
+# row named a category that does not fit what the label shows, mostly a
+# THINGS category of another meaning of the word, or a category that
+# joined two meanings (uniform, camera equipment). The current file
+# corrects these rows, so on it these entries change nothing; they keep
+# the results the same for anyone with an earlier file. The left
+# category leaves the label out, and so does every category above it
+# that would reach the label only through it, and every label that
+# reached the category only through it.
+_MISFILED_EXCLUSIONS = {
+    "sea creature": {"sponge (household)"},
+    "animal": {"sponge (household)"},              # above sea creature
+    "musical instrument": {"keyboard (computer)", "horn (signal horn)"},
+    "thing found on a beach": {"shell (nut)"},
+    "horse-drawn vehicle": {"buggy (car)"},        # dune buggy
+    "farm equipment": {"steamroller"},
+    "eyewear": {"eyepiece"},
+    "sports equipment": {
+        "face mask",                               # cloth or surgical mask
+        "flag",
+        "national flag", "pennant", "pirate flag", "pride flag",  # via flag
+    },
+    "food": {"ice", "snowball"},                   # frozen water; via ice
+    "dessert": {"ice", "snowball"},
+    "military clothing": {"spacesuit"},            # via uniform
+    "part of airplane": {"turbine"},               # wind turbine
+    "game": {"card"},                              # "playing card" is apart
+    "toy": {"robot"},
+    "entertainment": {"card", "robot"},            # above game and toy
+    "fishing equipment": {"net"},
+    "award": {"badge"},
+    "part of car": {"filter"},
+    "medical equipment": {"medical scan"},
+    "tool": {"crash test dummy"},
+    "hardware": {"crash test dummy"},              # above tool
+    "natural landscape": {"sky"},
+    "liquid": {"water (body of water)"},
+    "fuel": {"wood", "block", "board", "log", "plywood", "stick"},  # wood's
+    "wood": {"block"},
+    "lumber": {"block"},                           # above wood
+    "building material": {"block"},                # above lumber
+    "tree product": {"block"},                     # above wood
+    "electronic device": {
+        "screen (projection)",
+        "clapperboard", "flashbulb", "tripod",     # via camera equipment
+    },
+    "hair tool": {"brush (tool)"},
+}
+
+#: Labels a category search leaves out, chosen by hand: searching the
+#: category on the left never returns the labels on the right, and
+#: :meth:`Labels.categories_of` does not name that category for them.
+#: With the current dictionary file this matters where the nesting joins
+#: two meanings of one word (``pet`` would reach the tiger through
+#: ``cat``). The other entries are for earlier versions of the file,
+#: which filed some labels under a category of another meaning of their
+#: word (``keyboard (computer)`` under ``musical instrument``); on the
+#: current file they change nothing. The dictionary itself
+#: (:attr:`Labels.dictionary`) stays as the file.
+CATEGORY_EXCLUSIONS = {
+    category: frozenset(
+        _NESTING_EXCLUSIONS.get(category, set())
+        | _MISFILED_EXCLUSIONS.get(category, set())
+    )
+    for category in sorted(
+        set(_NESTING_EXCLUSIONS) | set(_MISFILED_EXCLUSIONS)
+    )
+}
+
+#: Datasets the images come from, for ``dataset=``: the ``dataset``
+#: column of ``task-images_metadata.csv``. Image names write
+#: ``THINGSplus`` as ``THINGS+``.
+DATASETS = ("LAION", "THINGS", "THINGSplus", "NSD", "OOD")
+
+#: Values of ``abstract=``: leave the abstract images out (the default),
+#: take only them, or take every image.
+ABSTRACT_MODES = ("exclude", "only", "include")
+
+# Release image names: "shared_" or "unique_", for shared images the
+# number of repetitions ("4rep_"), then the dataset.
+_IMAGE_NAME = re.compile(
+    r"^(shared|unique)_(?:\d+rep_)?(LAION|THINGS\+|THINGS|NSD|OOD)_"
+)
+_DATASET_NAMES = {d.casefold(): d for d in DATASETS}
+_DATASET_NAMES["things+"] = "THINGSplus"
+
+# Author labels of the abstract images that use an everyday word in a
+# shape sense: "pie" names the wedges of the Kanizsa figure, "band" a
+# stripe. Category searches skip these rows, so category="food" does not
+# reach a Kanizsa figure. The same words on other images, and exact
+# label searches, are not affected.
+_AUTHOR_SHAPE_WORDS = frozenset({
+    "band", "cross", "donut", "frame", "octopus", "pie", "ring",
+})
+
+
+def _check_subset(stimuli, dataset, abstract):
+    """Validated ``stimuli``, ``dataset`` and ``abstract`` arguments.
+
+    Returns ``(stimuli, datasets, abstract)``: ``datasets`` is a
+    frozenset of names as in :data:`DATASETS` (or None), ``abstract`` is
+    lowercase.
+    """
+    if stimuli not in (None, "shared", "unique"):
+        raise ValueError(
+            f"stimuli must be 'shared' or 'unique', got {stimuli!r}"
+        )
+    datasets = None
+    if dataset is not None:
+        values = [dataset] if isinstance(dataset, str) else dataset
+        if not isinstance(values, (list, tuple, set, frozenset)):
+            raise TypeError(
+                "dataset must be a dataset name or a list of them; "
+                f"got {dataset!r}."
+            )
+        datasets = set()
+        for value in values:
+            if not isinstance(value, str):
+                raise TypeError(
+                    f"dataset names must be strings; got {value!r}."
+                )
+            name = _DATASET_NAMES.get(value.casefold())
+            if name is None:
+                raise ValueError(
+                    f"dataset must be one of {list(DATASETS)} (any case); "
+                    f"got {value!r}."
+                )
+            datasets.add(name)
+        datasets = frozenset(datasets)
+    if not isinstance(abstract, str) or abstract.lower() not in ABSTRACT_MODES:
+        raise ValueError(
+            f"abstract must be one of {list(ABSTRACT_MODES)} (any case); "
+            f"got {abstract!r}."
+        )
+    return stimuli, datasets, abstract.lower()
+
+
 #: Word lists of the label dictionary, for ``word_list=``.
 WORD_LISTS = ("THINGS", "MSCOCO", "LAION", "human", "author")
 
@@ -173,6 +344,12 @@ def _check_word_list(word_list):
             f"got {word_list!r}."
         )
     return canonical
+
+
+def _plain(value):
+    """``value`` as a plain ``str`` if it is a string subclass such as
+    ``numpy.str_``, so messages show ``'dog'``; anything else as is."""
+    return str(value) if isinstance(value, str) else value
 
 
 def _close_matches(query, known, n=5):
@@ -308,7 +485,8 @@ class Labels:
     ----------
     data_dir : str or Path, optional
         Override the configured data directory. Defaults to
-        :func:`laion_fmri.config.get_data_dir`.
+        :func:`laion_fmri.config.get_data_dir`. A leading ``~`` stands
+        for the home folder.
 
     Raises
     ------
@@ -321,7 +499,7 @@ class Labels:
     def __init__(self, data_dir=None):
         self.data_dir = (
             Path(data_dir) if data_dir is not None else Path(get_data_dir())
-        )
+        ).expanduser()
         self._csv_path = labels_path(self.data_dir)
         if not self._csv_path.exists():
             raise FileNotFoundError(
@@ -340,6 +518,8 @@ class Labels:
         self._dictionary: pd.DataFrame | None = None
         self._members: dict[str, list[str]] | None = None
         self._word_lists: dict[str, dict[str, str]] = {}
+        self._twins: dict[str, list[str]] | None = None
+        self._subsets: pd.DataFrame | None = None
 
     # ── shape / inventory ─────────────────────────────────────
 
@@ -475,17 +655,28 @@ class Labels:
         label: str | None = None,
         *,
         category: str | None = None,
+        stimuli: str | None = None,
+        dataset: str | list[str] | None = None,
+        abstract: str = "exclude",
         seen_by: str | None = None,
         max_rank: int | None = None,
         word_list: str | None = None,
     ) -> list[str]:
         """Images that carry a label, or any label of a category.
 
-        Give exactly one of ``label`` and ``category``. Images where a
+        Give ``label`` or ``category`` (not both). Images where a
         matching label is label 1 come first, then those where it is
         label 2, and so on. Images with the same rank keep dataset
         order (the order of ``task-images_metadata.csv``). An image
         with several matching labels counts once, at its best rank.
+
+        The 113 abstract images (OOD shapes, Gabor patches and classic
+        illusions, labelled by the authors) are left out unless
+        ``abstract`` asks for them. ``stimuli`` and ``dataset`` keep
+        only images of that part of the stimulus set. Without ``label``
+        and ``category`` the result is every image of the part the
+        filters select, in dataset order:
+        ``images_with(abstract="only")`` gives the abstract images.
 
         Parameters
         ----------
@@ -498,8 +689,21 @@ class Labels:
             (``"human"`` and ``"group of people"``). Matches the
             category word itself if it is a label, and every label under
             it, all the way down the nesting: ``category="food"`` also
-            finds ``"apple"`` through ``"fruit"``. Needs the label
-            dictionary file.
+            finds ``"apple"`` through ``"fruit"``. A few labels are left
+            out by hand where the nesting joins two meanings of one word:
+            ``category="pet"`` does not reach the tiger through ``"cat"``
+            (:data:`CATEGORY_EXCLUSIONS`). Needs the label dictionary
+            file.
+        stimuli : {"shared", "unique"}, optional
+            Keep only images all participants saw (shared) or only one
+            saw (unique), as ``sub.get_betas(stimuli=...)`` does.
+        dataset : str or list of str, optional
+            Keep only images from these datasets: ``"LAION"``,
+            ``"THINGS"``, ``"THINGSplus"``, ``"NSD"`` or ``"OOD"`` (any
+            case; :data:`DATASETS`).
+        abstract : {"exclude", "only", "include"}, default "exclude"
+            Leave the abstract images out, take only them, or take every
+            image.
         seen_by : {"most", "half", "few", "none"}, optional
             Count the image only if a matching label is rated at least
             this surely on it; see :meth:`get`. Author labels always
@@ -518,19 +722,26 @@ class Labels:
         Returns
         -------
         list of str
-            Image names. Empty if the filters leave no image.
+            Image names. Empty if the filters leave no image, or if
+            ``label`` is a label of the dictionary that no image carries.
 
         Raises
         ------
         KeyError
-            If no image carries ``label``, or ``category`` is not a
-            category. The message names close matches.
+            If ``label`` is neither on an image nor in the label
+            dictionary, or ``category`` is not a category. The message
+            names close matches.
         TypeError
-            If neither or both of ``label`` and ``category`` are given,
-            or the one given is not a string.
+            If both ``label`` and ``category`` are given, the one given
+            is not a string, ``seen_by``, ``max_rank`` or ``word_list``
+            is given without either, or ``dataset`` is not a name or a
+            list of names.
         ValueError
-            If ``seen_by``, ``max_rank`` or ``word_list`` is not a valid
-            value.
+            If ``stimuli``, ``dataset``, ``abstract``, ``seen_by``,
+            ``max_rank`` or ``word_list`` is not a valid value, or
+            ``stimuli`` or ``dataset`` is used on image names that do not
+            follow the release naming (``shared_`` or ``unique_``, then
+            the dataset).
         FileNotFoundError
             If ``category`` or ``word_list`` is used and the label
             dictionary file is missing.
@@ -539,7 +750,12 @@ class Labels:
         -----
         UserWarning
             If ``label`` is also a category: the search uses the label
-            only, and the warning points to ``category=``.
+            only, and the warning points to ``category=``. Also, without
+            ``word_list``, if other labels spell the same word with a
+            meaning in brackets (``"orange"`` and ``"orange (fruit)"``):
+            the search uses ``label`` as written, and the warning names
+            the others. Also if the result is empty only because the
+            abstract images are left out.
 
         Examples
         --------
@@ -548,11 +764,59 @@ class Labels:
         >>> stim.labels.images_with(category="dog")      # dog + breeds
         >>> stim.labels.images_with(category="people", seen_by="most")
         >>> stim.labels.images_with(category="animal", word_list="THINGS")
+        >>> stim.labels.images_with(category="animal", stimuli="shared")
+        >>> stim.labels.images_with(dataset="OOD", abstract="only")
         """
-        wanted = self._search_labels(label, category, word_list)
+        return self._find_images(
+            label, category, seen_by, max_rank, word_list,
+            caller="images_with", stimuli=stimuli, dataset=dataset,
+            abstract=abstract,
+        )
+
+    def _find_images(self, label, category, seen_by, max_rank, word_list,
+                     caller, stimuli=None, dataset=None, abstract="exclude"):
+        """:meth:`images_with` for it and for ``sub.labels.trial_mask``.
+
+        ``caller`` names the public method in error messages; warnings
+        point at the line that called it.
+        """
+        label, category = _plain(label), _plain(category)
+        stimuli, datasets, abstract = _check_subset(stimuli, dataset,
+                                                    abstract)
+        if label is not None and category is not None:
+            raise TypeError(
+                "Give label or category, not both, e.g. "
+                f"{caller}('dog') or {caller}(category='dog')."
+            )
+        keep = self._image_subset(stimuli, datasets, abstract)
+        if label is None and category is None:
+            if (seen_by, max_rank, word_list) != (None, None, None):
+                raise TypeError(
+                    "seen_by, max_rank and word_list need a label or "
+                    f"category, e.g. {caller}('dog', seen_by='most')."
+                )
+            return keep.index[keep.to_numpy()].tolist()
+        wanted = self._search_labels(label, category, word_list, caller)
         meta = self.metadata
         rows = meta[meta["label"].isin(wanted)]
+        if category is not None:
+            rows = rows[~((rows["source"] == "author")
+                          & rows["label"].isin(_AUTHOR_SHAPE_WORDS))]
         rows = _filter_rows(rows, seen_by=seen_by, max_rank=max_rank)
+        inside = rows["image_name"].map(keep).to_numpy(dtype=bool)
+        if not inside.any() and abstract == "exclude" and len(rows):
+            with_abstract = self._image_subset(stimuli, datasets, "include")
+            if rows["image_name"].map(with_abstract).any():
+                what = (f"the label {label!r}" if label is not None
+                        else f"the category {category!r}")
+                warnings.warn(
+                    f"{caller} found no image: {what} matches only "
+                    "abstract images, which are left out by default. Use "
+                    "abstract='include' to add them, or abstract='only'.",
+                    UserWarning,
+                    stacklevel=3,  # the caller of images_with / trial_mask
+                )
+        rows = rows[inside]
         order = rows["image_name"].map(self._image_pos)
         rows = rows.assign(_order=order).sort_values(
             ["label_idx", "_order"], kind="stable",
@@ -560,12 +824,53 @@ class Labels:
         # Sorted by rank first, so the first row of an image is its best.
         return rows["image_name"].drop_duplicates().tolist()
 
-    def find(self, text: str, *, word_list: str | None = None) -> list[str]:
+    def _image_subset(self, stimuli, datasets, abstract) -> pd.Series:
+        """Which images (index, dataset order) the subset filters keep.
+
+        Arguments as returned by :func:`_check_subset`.
+        """
+        if self._subsets is None:
+            meta = self.metadata
+            images = self.images()
+            author = set(meta.loc[meta["source"] == "author", "image_name"])
+            parsed = [_IMAGE_NAME.match(name) for name in images]
+            self._subsets = pd.DataFrame({
+                "subset": [m.group(1) if m else None for m in parsed],
+                "dataset": [
+                    (m.group(2).replace("THINGS+", "THINGSplus")
+                     if m else None)
+                    for m in parsed
+                ],
+                "abstract": [name in author for name in images],
+            }, index=pd.Index(images, name="image_name"))
+        table = self._subsets
+        keep = pd.Series(True, index=table.index)
+        if abstract == "exclude":
+            keep &= ~table["abstract"]
+        elif abstract == "only":
+            keep &= table["abstract"]
+        if stimuli is not None or datasets is not None:
+            unnamed = table.index[table["subset"].isna()]
+            if len(unnamed):
+                raise ValueError(
+                    "stimuli= and dataset= need the release image names "
+                    "(shared_ or unique_, then the dataset, e.g. "
+                    f"'unique_LAION_...'); {unnamed[0]!r} is not one."
+                )
+            if stimuli is not None:
+                keep &= table["subset"] == stimuli
+            if datasets is not None:
+                keep &= table["dataset"].isin(datasets)
+        return keep
+
+    def find(self, text: str, *, word_list: str | None = None,
+             abstract: str = "exclude") -> list[str]:
         """Labels that contain ``text``, case ignored, sorted.
 
         A quick way to see how a label is spelled before searching with
         :meth:`images_with`. Only labels that some image carries are
-        listed.
+        listed; labels of the abstract images only if ``abstract`` asks
+        for them, as in :meth:`images_with`.
 
         Parameters
         ----------
@@ -576,6 +881,9 @@ class Labels:
             With ``"THINGS"`` or ``"MSCOCO"``, ``text`` is matched
             against their THINGS or MS-COCO names, and those names are
             returned, each once.
+        abstract : {"exclude", "only", "include"}, default "exclude"
+            Look at the labels of the other images, of the abstract
+            images only, or of every image.
 
         Returns
         -------
@@ -587,29 +895,55 @@ class Labels:
         TypeError
             If ``text`` is not a string.
         ValueError
-            If ``text`` is empty or ``word_list`` is not a word list.
+            If ``text`` is empty, or ``word_list`` or ``abstract`` is not
+            a valid value.
         FileNotFoundError
             If ``word_list`` is used and the label dictionary file is
             missing.
+
+        Warns
+        -----
+        UserWarning
+            If the result is empty only because the abstract images are
+            left out.
 
         Examples
         --------
         >>> stim.labels.find("walker")
         >>> stim.labels.find("(dog)")                   # the dog breeds
         >>> stim.labels.find("walker", word_list="THINGS")
+        >>> stim.labels.find("illusion", abstract="only")
         """
+        text = _plain(text)
         if not isinstance(text, str):
             raise TypeError(f"text must be a string; got {text!r}.")
         if text == "":
             raise ValueError("text must not be empty.")
+        _, _, abstract = _check_subset(None, None, abstract)
         names = self._word_list_names(word_list)
-        carried = pd.unique(self.metadata["label"])
-        if names is not None:
-            carried = {names[label] for label in carried if label in names}
         needle = text.casefold()
-        return sorted({
-            label for label in carried if needle in label.casefold()
-        })
+        meta = self.metadata
+
+        def matching(mode):
+            keep = self._image_subset(None, None, mode)
+            on_images = meta["image_name"].map(keep).to_numpy(dtype=bool)
+            carried = pd.unique(meta.loc[on_images, "label"])
+            if names is not None:
+                carried = {names[lab] for lab in carried if lab in names}
+            return sorted({
+                lab for lab in carried if needle in lab.casefold()
+            })
+
+        found = matching(abstract)
+        if not found and abstract == "exclude" and matching("include"):
+            warnings.warn(
+                f"find found no label: labels containing {text!r} are "
+                "only on abstract images, which are left out by default. "
+                "Use abstract='include' to add them, or abstract='only'.",
+                UserWarning,
+                stacklevel=2,
+            )
+        return found
 
     # ── dictionary and categories ─────────────────────────────
 
@@ -645,7 +979,11 @@ class Labels:
         THINGS categories first, then LAION ones, in file order. Only
         the direct categories: ``"chihuahua (dog)"`` gives ``["dog"]``,
         not also ``"animal"``. Empty for labels without a category (e.g. the
-        author labels).
+        author labels). A category whose search leaves the label out
+        (:data:`CATEGORY_EXCLUSIONS`) is not named. With the current
+        dictionary file that never happens; with an earlier file
+        ``"keyboard (computer)"`` gives ``[]``, not
+        ``["musical instrument"]``.
 
         >>> stim.labels.categories_of("dog")
         ['animal', 'pet', 'domestic animal']
@@ -660,6 +998,7 @@ class Labels:
         FileNotFoundError
             If the label dictionary file is missing.
         """
+        label = _plain(label)
         if not isinstance(label, str):
             raise TypeError(
                 f"label must be one label (a string); got {label!r}."
@@ -676,7 +1015,10 @@ class Labels:
             cats = row[column]
             if isinstance(cats, str):
                 found += [c.strip() for c in cats.split(";") if c.strip()]
-        return found
+        return [
+            c for c in found
+            if label not in CATEGORY_EXCLUSIONS.get(c, frozenset())
+        ]
 
     def members(
         self, category: str, *, word_list: str | None = None,
@@ -684,9 +1026,11 @@ class Labels:
         """Labels a search with ``category=`` matches, sorted.
 
         The category word itself if it is a label, plus every label
-        under it, all the way down the nesting. ``"people"`` gives the
-        labels of ``"human"`` and ``"group of people"``. Includes labels
-        of the dictionary that no image carries.
+        under it, all the way down the nesting, without the labels
+        :data:`CATEGORY_EXCLUSIONS` leaves out of this category.
+        ``"people"`` gives the labels of ``"human"`` and ``"group of
+        people"``. Includes labels of the dictionary that no image
+        carries.
 
         ``word_list`` keeps only labels of one word list, as in
         :meth:`get`. With ``"THINGS"`` or ``"MSCOCO"`` the labels are
@@ -757,6 +1101,7 @@ class Labels:
         under it, following the nesting down. Safe against loops in the
         nesting (some categories contain each other).
         """
+        category = _plain(category)
         if not isinstance(category, str):
             raise TypeError(
                 "category must be one category name (a string); "
@@ -781,7 +1126,7 @@ class Labels:
             if word in known:
                 found.add(word)
             todo.extend(members.get(word, ()))
-        return found
+        return found - CATEGORY_EXCLUSIONS.get(category, frozenset())
 
     def _unknown_category_message(self, category: str) -> str:
         message = f"No category {category!r}."
@@ -854,12 +1199,17 @@ class Labels:
             self._word_lists[canonical] = names
         return self._word_lists[canonical]
 
-    def _search_labels(self, label, category, word_list=None) -> set[str]:
-        """The labels a search for ``label`` or ``category`` matches."""
+    def _search_labels(self, label, category, word_list=None,
+                       caller="images_with") -> set[str]:
+        """The labels a search for ``label`` or ``category`` matches.
+
+        Called by :meth:`_find_images`; its warnings use stacklevel 4,
+        the line that called ``images_with`` or ``trial_mask``.
+        """
         if (label is None) == (category is None):
             raise TypeError(
-                "Give exactly one of label or category, e.g. "
-                "images_with('dog') or images_with(category='dog')."
+                "Give label or category, not both, e.g. "
+                f"{caller}('dog') or {caller}(category='dog')."
             )
         names = self._word_list_names(word_list)
         if category is not None:
@@ -876,7 +1226,8 @@ class Labels:
         else:
             # A THINGS or MS-COCO name can stand for several labels.
             matched = {lab for lab, name in names.items() if name == label}
-        if not self.metadata["label"].isin(matched).any():
+        carried = self.metadata["label"].isin(matched).any()
+        if not carried and not self._in_dictionary(matched):
             raise KeyError(self._unknown_label_message(label, word_list))
         if self._is_category(label):
             under = self._labels_under(label)
@@ -888,13 +1239,47 @@ class Labels:
                 f"under it. This search uses the label {label!r} only. "
                 f"Use category={label!r} to include the labels under it.",
                 UserWarning,
-                stacklevel=3,  # the caller of images_with
+                stacklevel=4,  # the caller of images_with / trial_mask
+            )
+        twins = self._spelled_out(label) if names is None else []
+        if twins:
+            rows = self.metadata[self.metadata["label"] == label]
+            author = (
+                f" {label!r} is an author label of the abstract images."
+                if not rows.empty and (rows["source"] == "author").all()
+                else ""
+            )
+            warnings.warn(
+                f"This search uses the label {label!r} as written.{author} "
+                f"Other labels spell the word with a meaning in brackets: "
+                f"{twins}. If you meant one of them, spell it in full, "
+                f"e.g. {caller}({twins[0]!r}).",
+                UserWarning,
+                stacklevel=4,  # the caller of images_with / trial_mask
             )
         return matched
+
+    def _in_dictionary(self, labels) -> bool:
+        """True if one of ``labels`` is in the dictionary (file present)."""
+        if not self._dict_path.exists():
+            return False
+        return bool(set(labels) & set(self._load_dictionary()["label"]))
+
+    def _spelled_out(self, label) -> list[str]:
+        """Labels on images that spell ``label`` with a meaning in
+        brackets: ``"orange"`` → ``["orange (fruit)"]``. Sorted."""
+        if self._twins is None:
+            twins: dict[str, list[str]] = {}
+            for name in pd.unique(self.metadata["label"]):
+                if name.endswith(")") and " (" in name:
+                    twins.setdefault(name.split(" (", 1)[0], []).append(name)
+            self._twins = {k: sorted(v) for k, v in twins.items()}
+        return self._twins.get(label, [])
 
     # ── internals ─────────────────────────────────────────────
 
     def _positions(self, image_name: str):
+        image_name = _plain(image_name)
         _ = self.metadata
         positions = (self._rows_by_image or {}).get(image_name)
         if positions is None:

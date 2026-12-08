@@ -14,9 +14,9 @@ that is attached *per stimulus image*:
 * ``stim.captions``      -- human + AI captions (text)
 * ``stim.labels``        -- rank-ordered labels per image (text)
 
-The auxiliary modalities (``embeddings``, ``segmentations``, ``captions``)
-are lazy: their files are not opened until you touch them, and they remain
-optional downloads.
+The auxiliary modalities (``embeddings``, ``segmentations``, ``captions``,
+``labels``) are lazy: their files are not opened until you touch them, and
+they remain optional downloads.
 
 Quick start
 -----------
