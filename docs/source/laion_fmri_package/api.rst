@@ -19,6 +19,7 @@ Auto-generated reference for every public module, class, and function in
    laion_fmri.download
    laion_fmri.group
    laion_fmri.io
+   laion_fmri.labels
    laion_fmri.stimuli
    laion_fmri.subject
    laion_fmri.templates

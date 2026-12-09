@@ -179,9 +179,10 @@ and one row-aligned metadata CSV:
    ├── task-images_stimuli.h5    # raw encoded image bytes, indexed by name
    └── task-images_metadata.csv  # per-image metadata, row-aligned to the HDF5
 
-Derived stimulus-side files, including image embeddings, captions, and
-object segmentations, live in the same ``stimuli/`` directory and are
-documented separately in :doc:`stimulus_derivatives`.
+Derived stimulus-side files, including image embeddings, captions,
+object segmentations, and stimulus labels, live in the same ``stimuli/``
+directory and are documented separately in :doc:`stimulus_derivatives`
+and :doc:`stimulus_labels`.
 
 Stimulus Metadata
 =================
@@ -200,8 +201,11 @@ other stimulus-side files:
 * ``task-images_desc-captions.csv`` and
   ``task-images_desc-segmentations_metadata.csv`` both carry an
   ``image_name`` column.
+* ``task-images_desc-labels.csv`` carries an ``image_name`` column, with
+  one row per image and label (see :doc:`stimulus_labels`).
 * Per-session events/trial TSV files use the same image names in their
-  stimulus label column.
+  ``label`` column. This column holds the image name, not a stimulus
+  label.
 
 For how the metadata was collected and computed (visual properties,
 semantic annotations, model-derived features), see
@@ -334,6 +338,8 @@ by ``sub.images``.
    session_imgs = sub.images.array("ses-01")  # (n, 1000, 1000, 3) uint8
 
 See :doc:`stimulus_derivatives` for pretrained embeddings, object
-segmentations, captions, and their subject-level accessors. See also
+segmentations, captions, and their subject-level accessors, and
+:doc:`stimulus_labels` for the labels of every image and the trial masks
+of ``sub.labels``. See also
 :doc:`train_test_splits` for how stimuli are partitioned into training
 and test sets.

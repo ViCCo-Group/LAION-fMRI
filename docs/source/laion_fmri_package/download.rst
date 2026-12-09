@@ -32,6 +32,9 @@ path, and the second call skips it, so nothing is downloaded twice.
        captions (:doc:`../stimulus_derivatives`)
      - with the ``include_*`` flags or their own functions
      - —
+   * - Stimulus labels (:doc:`../stimulus_labels`)
+     - :func:`download_labels`
+     - —
    * - :doc:`../rois`
      - always
      - always
@@ -286,8 +289,8 @@ Stimulus-side downloads
 =======================
 
 Everything attached to the stimulus images (the JPEGs themselves,
-the pretrained embeddings, the object-segmentation masks, and the
-captions) is dataset-wide (one set of files for all subjects), so
+the pretrained embeddings, the object-segmentation masks, the
+captions, and the labels) is dataset-wide (one set of files for all subjects), so
 each comes with its own subject-independent download function.
 
 .. list-table::
@@ -318,12 +321,17 @@ each comes with its own subject-independent download function.
      - ``download-captions``
      - No (CC0)
      - One CSV with human + AI captions per stimulus.
+   * - :func:`download_labels`
+     - ``download-labels``
+     - No (CC0)
+     - Two CSVs + JSON sidecars (~16 MB): the ranked labels per
+       stimulus and the label dictionary. See :doc:`../stimulus_labels`.
 
-All four are independent; you only need ``download_stimuli`` first
+All five are independent. You only need ``download_stimuli`` first
 if you want to load the images themselves. The public auxiliaries
 (``download_embeddings``, ``download_segmentations``,
-``download_captions``) need no DUA and pull anonymously over public
-S3.
+``download_captions``, ``download_labels``) need no DUA and pull
+anonymously over public S3.
 
 Python:
 
@@ -334,6 +342,7 @@ Python:
        download_embeddings,
        download_segmentations,
        download_captions,
+       download_labels,
    )
 
    # Gated (Data Use Agreement on first call):
@@ -344,6 +353,7 @@ Python:
    download_embeddings(models=["CLIP"])       # one model
    download_segmentations()                   # ~68 MB
    download_captions()                        # ~few MB
+   download_labels()                          # ~16 MB
 
 CLI:
 
@@ -354,6 +364,7 @@ CLI:
    laion-fmri download-embeddings --model CLIP DINOv2
    laion-fmri download-segmentations
    laion-fmri download-captions
+   laion-fmri download-labels
 
 All download functions are **idempotent**: files whose local size
 matches the S3 size are skipped, so re-running an interrupted
@@ -377,6 +388,7 @@ console script (installed by ``pip``/``uv``):
    laion-fmri download-embeddings
    laion-fmri download-segmentations
    laion-fmri download-captions
+   laion-fmri download-labels
    laion-fmri download-raw --subject sub-03
    laion-fmri download-mapping --subject all
    laion-fmri download-mapping --subject sub-04 --include-preproc
