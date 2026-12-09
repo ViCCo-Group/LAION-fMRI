@@ -1102,11 +1102,20 @@ def test_sub_labels_work_without_the_stimulus_images(
     assert sub._stim_handle is None            # stimuli never opened
 
 
-def test_sub_labels_reuse_an_open_stimulus_handle(category_subject):
+def test_sub_labels_reuse_built_stim_labels(category_subject):
     sub = category_subject
     stim = sub._stim()                         # images are available here
+    _ = stim.labels
     sub.labels.list(0)
     assert sub.labels._labels() is stim.labels
+
+
+def test_open_stimulus_handle_keeps_the_shared_reader(category_subject):
+    sub = category_subject
+    sub._stim()                                # e.g. after sub.images
+    other = load_subject("sub-01")
+    assert sub.labels._labels() is other.labels._labels()
+    assert "labels" not in vars(sub._stim_handle)  # no second reader
 
 
 def test_sub_labels_without_labels_file(synthetic_data_dir, monkeypatch):

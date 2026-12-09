@@ -1862,11 +1862,9 @@ class _SubjectLabels:
             self._images_cache[session] = names.astype(str).to_numpy()
         return self._images_cache[session]
 
-    def _trial_images(self, session=None):
-        """Image names of the trials of ``session``, or of every trial
-        (the rows of :attr:`Subject.metadata`) if ``session`` is None."""
-        if session is not None:
-            return self._session_images(session)
+    def _trial_images(self):
+        """Image names of every trial (the rows of
+        :attr:`Subject.metadata`), sessions in ``get_sessions()`` order."""
         parts = [self._session_images(s)
                  for s in self._subject.get_sessions()]
         return np.concatenate(parts) if parts else np.array([], dtype=str)
@@ -1882,15 +1880,15 @@ class _SubjectLabels:
     def _labels(self):
         """The :class:`~laion_fmri.labels.Labels` reader (cached).
 
-        Reuses ``stim.labels`` if the subject's stimulus handle is
-        already open. Otherwise reads the labels files directly, so
-        labels and trial masks work without the stimulus images; that
-        reader is shared with the other subjects of the same data
-        folder, until the labels files change.
+        Reuses ``stim.labels`` if it is already built. Otherwise reads
+        the labels files directly, so labels and trial masks work
+        without the stimulus images; that reader is shared with the
+        other subjects of the same data folder, until the labels files
+        change.
         """
         if self._reader is None:
             stim = self._subject._stim_handle
-            if stim is not None:
+            if stim is not None and "labels" in vars(stim):
                 self._reader = stim.labels
             else:
                 key = _label_files_key(self._subject._data_dir)
@@ -2038,8 +2036,6 @@ class _SubjectLabels:
             }
         if session is not None:
             return self._session_mask(images, session, stimuli)
-        if stimuli is None:
-            return _in_set(self._trial_images(), images)
         parts = [self._session_mask(images, ses, stimuli)
                  for ses in self._subject.get_sessions()]
         return np.concatenate(parts) if parts else np.array([], dtype=bool)

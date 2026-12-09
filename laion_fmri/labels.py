@@ -517,7 +517,6 @@ class Labels:
             )
         self._meta: pd.DataFrame | None = None
         self._rows_by_image: dict[str, object] | None = None
-        self._image_order: list[str] | None = None
         self._image_pos: dict[str, int] = {}
         # The dictionary is read on first use: by category searches,
         # word lists and the dictionary helpers. A label search reads it
@@ -545,9 +544,11 @@ class Labels:
             self._rows_by_image = meta.groupby(
                 "image_name", sort=False,
             ).indices
-            self._image_order = pd.unique(meta["image_name"]).tolist()
             self._image_pos = {
-                name: i for i, name in enumerate(self._image_order)
+                name: i
+                for i, name in enumerate(
+                    pd.unique(meta["image_name"]).tolist()
+                )
             }
             self._meta = meta
         return self._meta
@@ -558,7 +559,7 @@ class Labels:
     def images(self) -> list[str]:
         """Image names that have labels, in file (= stimulus HDF5) order."""
         _ = self.metadata
-        return list(self._image_order or [])
+        return list(self._image_pos)
 
     def __contains__(self, image_name) -> bool:
         _ = self.metadata
@@ -1146,8 +1147,7 @@ class Labels:
                 f" {category!r} is a label, not a category. Search it as "
                 f"a label: images_with({category!r})."
             )
-        known = sorted(set(self._category_members()) | set(CATEGORY_ALIASES))
-        close = _close_matches(category, known)
+        close = _close_matches(category, self.categories())
         if close:
             message += f" Close categories: {close}."
         return message
@@ -1235,13 +1235,9 @@ class Labels:
         """The labels a search for ``label`` or ``category`` matches.
 
         Called by :meth:`_find_images`; its warnings use stacklevel 4,
-        the line that called ``images_with`` or ``trial_mask``.
+        the line that called ``images_with`` or ``trial_mask``. Exactly
+        one of ``label`` and ``category`` is given (checked there).
         """
-        if (label is None) == (category is None):
-            raise TypeError(
-                "Give label or category, not both, e.g. "
-                f"{caller}('dog') or {caller}(category='dog')."
-            )
         names = self._word_list_names(word_list)
         if category is not None:
             found = self._labels_under(category)
