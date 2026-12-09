@@ -4,6 +4,36 @@ Changelog
 
 Changes to the dataset, derived files, and Python package.
 
+2026-12-02
+==========
+
+Stimulus labels
+---------------
+
+Added ranked labels for all 25,052 stimulus images, 5 to 15 per image,
+and the label dictionary they come from:
+``stimuli/task-images_desc-labels.csv`` and
+``stimuli/task-images_desc-labeldictionary.csv``, each with a JSON
+sidecar. See :doc:`stimulus_labels` for the files and how to use them,
+and :doc:`metadata_acquisition` for how the labels were made.
+
+The label dictionary was corrected twice after the release. On
+2026-12-05, the THINGS categories of 17 labels were fixed. On
+2026-12-08, the categories of 31 more labels were fixed (for example,
+``keyboard (computer)`` was under musical instrument), and the 129
+labels of the abstract images got categories. The labels file did not
+change. Earlier versions of the dictionary are kept in
+``archive/labels/``.
+
+The package reads the labels with ``laion_fmri.download_labels()`` and
+``laion_fmri.Labels`` (also ``stim.labels``), and links them to the
+trials of one participant with ``sub.labels``. To use them, upgrade the
+LAION-fMRI package:
+
+.. code-block:: bash
+
+   python -m pip install --upgrade "laion-fmri @ git+https://github.com/ViCCo-Group/LAION-fMRI.git@main"
+
 2026-11-04
 ==========
 
