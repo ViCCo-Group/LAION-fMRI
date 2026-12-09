@@ -88,6 +88,7 @@ def test_missing_file_raises(tmp_path):
 
 def test_data_dir_expands_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # "~" on Windows
     _write_labels(tmp_path / "data")
     labels = Labels(data_dir="~/data")
     assert labels.data_dir == tmp_path / "data"

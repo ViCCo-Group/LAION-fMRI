@@ -569,6 +569,7 @@ def test_download_labels_raises_when_a_file_is_missing_on_s3(
 
 def test_download_labels_expands_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))  # "~" on Windows
     with patch(
         "laion_fmri.download._list_label_objects",
         return_value=_label_listing(),
