@@ -1968,7 +1968,7 @@ class _SubjectLabels:
             or mark every matching trial.
         seen_by : {"most", "half", "few", "none"}, optional
             Count a trial only if ``label`` is rated at least this
-            surely on its image. Author labels always count.
+            surely on its image. Abstract labels always count.
         max_rank : int, optional
             Count a trial only if ``label`` has ``label_idx <=
             max_rank`` on its image.
