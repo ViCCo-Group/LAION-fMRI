@@ -4,7 +4,8 @@ Metadata Acquisition
 
 .. only:: live
 
-   *This section will be added in an upcoming documentation update.*
+   *So far this page covers the stimulus labels. The other metadata will be
+   described in an upcoming documentation update.*
 
 .. only:: dev
 
@@ -47,6 +48,10 @@ Metadata Acquisition
       Were these human-annotated, from an existing dataset (COCO, ImageNet
       labels), or model-derived?
 
+      Partly covered in :ref:`metadata-stimulus-labels` below: object labels
+      and their categories, chosen by models and confirmed in two human rating
+      studies. Still open: scene types, number of objects, animacy.
+
    Model-derived Features
    ----------------------
 
@@ -63,6 +68,136 @@ Metadata Acquisition
 
       Any other metadata: image source/provenance, licensing info per image,
       NSFW scores, aesthetic scores, etc.
+
+.. _metadata-stimulus-labels:
+
+Stimulus Labels
+===============
+
+Every stimulus image carries ranked labels from one label dictionary (see the
+:doc:`Stimulus Labels page <stimulus_labels>`). The labels of the natural
+images were chosen by models from the images and their 3 to 5 captions, and
+then supplemented, confirmed and ranked in two human rating studies. The abstract images got
+their own labels from the authors.
+
+Label dictionary
+----------------
+
+The dictionary combines three word lists: the 1,854 THINGS concepts, the 80
+MSCOCO categories and words from the 78,140 human captions of the images (3
+or 5 per image). spaCy found the nouns in the captions, and WordNet joined
+them into compounds such as fire truck and gave each noun a word sense.
+Rules then merged spelling variants, synonyms and compounds that name the
+same thing, using how similar their images looked to SigLIP 2 where the
+words alone could not decide.
+
+Of the 4,160 words left, 1,853 were already THINGS concepts or MSCOCO
+categories. Human raters checked the other 2,307 on a web page with example
+images. They accepted 587 and named 398 other words in comments, for
+example sneaker in place of brand names. The aim was one label per thing or
+concept, avoiding pairs such as carpet and rug, without losing distinct
+meanings. The first dictionary held all THINGS concepts and MSCOCO
+categories and every accepted or named word, curated by hand: 2,810 labels,
+955 of them caption words. Two columns give the categories of each label:
+the THINGS categories, and categories that lab members, mostly the authors,
+gave to all other labels in the style of the THINGS categories.
+
+While the images were labelled by the model and in the first human rating
+study, 47 labels were added, making 2,857 labels in total for all natural
+concepts. The authors added 129 words for the abstract images (source
+``author``), which gives the 2,986 labels of the released dictionary.
+
+Model labels
+------------
+
+For each of the 24,939 natural images, an automatic pipeline first
+suggested up to 30 labels from the dictionary. SigLIP 2 compared every
+label with the whole image and with object regions from SAM 3 segmentation
+masks, and labels named in the captions of the image got extra weight.
+Claude Opus 5.5 then looked at each image with the full dictionary and
+each image's 30 suggestions, and chose up to 10 labels for what is clearly
+visible, with the most important first. On 48 test images with reference
+labels from the authors, it found 93% of the essential labels among its 10,
+against 81% for the pipeline alone. Where it chose fewer than
+10 labels, the open places were filled from the pipeline's list and marked
+as fills (25.7% of all places). The authors then reviewed the lists and
+changed 408 images by hand. The first 5 labels of each image went into the
+first rating study.
+
+First rating study
+------------------
+
+Raters on CloudResearch Connect saw each natural image with its first 5
+model labels in random order and added up to 3 dictionary labels for what
+was still missing, using a search box that suggested dictionary labels by
+spelling and by meaning. Each task held 15 images, 5 of which were designed
+to serve as quality checks: one or two of the shown labels had been taken
+out and replaced by a lower ranked model label, and the rater had to add
+the missing label back. Each image was checked by at least two raters, and
+by a third when the checks suggested that both were unreliable. Every one
+of the 24,939 images was seen by at least one rater whose task passed
+review, for at least 4 seconds.
+
+Raters typed 60,545 labels. After this study an image carries its 5 model
+labels (source ``model``), the labels shown in place of a check label
+(``filler``), every label a rater added (``human``), and ``recovered``
+labels (exact dictionary labels a rater typed but did not confirm, and
+words from raters' entries that the authors matched to dictionary
+labels). The authors reviewed the words that were not yet in
+the dictionary and added 11 of them as new labels. In total, the natural
+images carried 193,122 labels after this study.
+
+Second rating study
+-------------------
+
+The second study, also on CloudResearch Connect, was a captcha task. Each
+screen showed one label above a grid of up to 20 images, and raters clicked
+every image that showed the label. A task held 30 screens. A quarter of the
+images on each screen had a known answer: images that certainly do not
+carry the label, some far from it in content and some close to it, and one
+gold image that certainly does. Every image and label pair from the first
+study was shown to 4 raters.
+
+The known answers sorted each task into good, bad or cheating. Answers from
+tasks classed as cheating were left out, which left every pair with 2 to 4
+answers (4 for 88% of the pairs). The share of answers that clicked the
+image gives each label its level: seen by most (75% or more), seen by half
+(50 to 74%), seen by few (above 0 and below 50%) or seen by none (no
+click). The labels of an image are ranked by level, then by share, then by
+the number of clicks, and then by source (model labels in model order,
+then human, recovered and filler labels).
+
+Abstract images
+---------------
+
+The 113 abstract images are 10 Gabor patterns, 21 visual illusions (seven
+illusions, each as original, control and positive version) and 82 shapes,
+25 of them from the Deep Image Reconstruction study (Shen et al., 2019).
+The dictionary had almost no words for them, so they were left out of the
+model labels and the rating studies. Instead, the authors labelled every
+image with up to 10 words in order of importance, seeing the image and its
+5 captions. The 1,130 abstract labels use 151 different words, 129 of them
+new to the dictionary (source ``author``), each with one category: abstract
+concept, shape, symbol, illusion or color. Four of them name the stimulus
+set, not what the image shows: deeprecon, positive control, negative
+control and comparison.
+
+Corrections to the THINGS categories
+------------------------------------
+
+The THINGS categories come from the THINGS concept table, with two kinds of
+corrections. In the THINGS table, 18 concepts carry the categories of the
+concept in the row next to them. For example, ``hot-air balloon`` is listed
+under drink, the category of ``hot chocolate``, and ``hot chocolate`` under
+aircraft and vehicle. In this dictionary they have the right categories:
+``hot-air balloon`` is under aircraft and vehicle, and ``hot chocolate``
+under drink. A category that the table lists twice for a concept is listed
+once. For 22 more concepts, a THINGS category that does not fit the images
+of the label was removed or replaced, for example ``keyboard (computer)``
+under musical instrument. The same check changed 8 of the other
+categories.
+
+.. only:: dev
 
    Metadata File Format
    ====================
