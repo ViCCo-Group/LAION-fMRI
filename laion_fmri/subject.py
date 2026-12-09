@@ -6,6 +6,7 @@ exception -- :attr:`Subject.metadata` aggregates the per-session trial
 TSVs into one trial table for convenience.
 """
 
+import weakref
 from pathlib import Path
 
 import numpy as np
@@ -191,6 +192,7 @@ class Subject:
         self._embeddings_ns = _SubjectEmbeddings(self)
         self._segmentations_ns = _SubjectSegmentations(self)
         self._captions_ns = _SubjectCaptions(self)
+        self._labels_ns = _SubjectLabels(self)
 
     @property
     def subject_id(self):
@@ -1403,8 +1405,8 @@ class Subject:
         pandas.DataFrame
             Indexed 0..n_total_trials-1. Each row's index is the
             "global trial index" used by :attr:`images`,
-            :attr:`embeddings`, :attr:`segmentations`, and
-            :attr:`captions`.
+            :attr:`embeddings`, :attr:`segmentations`,
+            :attr:`captions`, and :attr:`labels`.
         """
         if self._trial_table_cache is None:
             self._trial_table_cache = self._build_trial_table()
@@ -1429,6 +1431,11 @@ class Subject:
     def captions(self):
         """Per-trial human captions, plus shared non-OOD AI captions."""
         return self._captions_ns
+
+    @property
+    def labels(self):
+        """Per-trial image labels, and trial masks to select betas by label."""
+        return self._labels_ns
 
     # ── Stimulus-side internals ─────────────────────────────────
 
@@ -1773,3 +1780,271 @@ class _SubjectCaptions:
         """Caption table slice for the image shown on ``trial_idx``."""
         name = self._subject.metadata.iloc[int(trial_idx)]["image_name"]
         return self._subject._stim().captions.get(name)
+
+
+def _in_set(names, wanted):
+    """Boolean array: which of ``names`` are in the set ``wanted``.
+
+    A hash lookup: ``np.isin`` on arrays of image names is about 300
+    times slower (0.8 s for a subject's 31,856 trials).
+    """
+    return np.fromiter(
+        (name in wanted for name in names), dtype=bool, count=len(names),
+    )
+
+
+# The labels reader of each data folder and file version, shared by
+# every subject that uses it (about 35 MB in memory each). Weak: a
+# reader goes with its last subject. New label files (a new download)
+# change the key, so a subject loaded after the download reads them.
+_LABEL_READERS = weakref.WeakValueDictionary()
+
+
+def _label_files_key(data_dir):
+    """Data folder plus size, change time and inode of both labels
+    files (None for a missing one)."""
+    from laion_fmri._paths import label_dictionary_path, labels_path
+
+    data_dir = Path(data_dir).expanduser()
+    key = [str(data_dir.resolve())]
+    for path in (labels_path(data_dir), label_dictionary_path(data_dir)):
+        try:
+            st = path.stat()
+        except OSError:
+            key.append(None)
+        else:
+            key.append((st.st_size, st.st_mtime_ns, st.st_ino))
+    return tuple(key)
+
+
+class _SubjectLabels:
+    """``sub.labels`` namespace: per-trial image labels.
+
+    Trial indices are global (rows of :attr:`Subject.metadata`). The
+    ``seen_by``, ``max_rank`` and ``word_list`` filters work as in
+    :meth:`laion_fmri.labels.Labels.get`.
+
+    Note that the events files have a column named ``label`` that holds
+    the image name; it is unrelated to these labels.
+
+    Needs only the public labels files (``laion-fmri download-labels``)
+    and the subject's trial TSVs, not the stimulus images or the
+    stimulus metadata CSV.
+    """
+
+    def __init__(self, subject):
+        self._subject = subject
+        self._reader = None
+        self._images_cache = {}
+
+    def _session_images(self, session):
+        """Image name of every trial of ``session``, in beta row order.
+
+        Uses :attr:`Subject.metadata` if it is already built. Otherwise
+        reads the session's trial TSV, naming each trial's image by the
+        same rule as the trial table.
+        """
+        if session not in self._images_cache:
+            meta = self._subject._trial_table_cache
+            if meta is not None:
+                names = meta.loc[meta["session"] == session, "image_name"]
+            else:
+                trials = self._subject.get_trial_info(session=session)
+                if "label" in trials.columns:
+                    names = trials["label"]
+                elif "stimulus_id" in trials.columns:
+                    names = trials["stimulus_id"]
+                else:
+                    raise ValueError(
+                        f"Trial info for {session} has neither 'label' "
+                        "nor 'stimulus_id'; cannot map trials to stimuli."
+                    )
+            self._images_cache[session] = names.astype(str).to_numpy()
+        return self._images_cache[session]
+
+    def _trial_images(self):
+        """Image names of every trial (the rows of
+        :attr:`Subject.metadata`), sessions in ``get_sessions()`` order."""
+        parts = [self._session_images(s)
+                 for s in self._subject.get_sessions()]
+        return np.concatenate(parts) if parts else np.array([], dtype=str)
+
+    def _check_session(self, session):
+        sessions = self._subject.get_sessions()
+        if session not in sessions:
+            raise ValueError(
+                f"Unknown session {session!r} for "
+                f"{self._subject.subject_id}; available: {sessions}."
+            )
+
+    def _labels(self):
+        """The :class:`~laion_fmri.labels.Labels` reader (cached).
+
+        Reuses ``stim.labels`` if it is already built. Otherwise reads
+        the labels files directly, so labels and trial masks work
+        without the stimulus images; that reader is shared with the
+        other subjects of the same data folder, until the labels files
+        change.
+        """
+        if self._reader is None:
+            stim = self._subject._stim_handle
+            if stim is not None and "labels" in vars(stim):
+                self._reader = stim.labels
+            else:
+                key = _label_files_key(self._subject._data_dir)
+                reader = _LABEL_READERS.get(key)
+                if reader is None:
+                    from laion_fmri.labels import Labels
+                    reader = Labels(data_dir=self._subject._data_dir)
+                    _LABEL_READERS[key] = reader
+                self._reader = reader
+        return self._reader
+
+    def list(self, trial_idx, *, seen_by=None, max_rank=None,
+             word_list=None):
+        """Labels of the image shown on ``trial_idx``, rank 1 first."""
+        name = self._trial_images()[int(trial_idx)]
+        return self._labels().list(
+            name, seen_by=seen_by, max_rank=max_rank, word_list=word_list,
+        )
+
+    def for_image(self, trial_idx, *, seen_by=None, max_rank=None,
+                  word_list=None):
+        """Label rows (with ratings) of the image shown on ``trial_idx``."""
+        name = self._trial_images()[int(trial_idx)]
+        return self._labels().get(
+            name, seen_by=seen_by, max_rank=max_rank, word_list=word_list,
+        )
+
+    def trial_mask(self, label=None, *, category=None, session=None,
+                   stimuli=None, dataset=None, abstract="exclude",
+                   seen_by=None, max_rank=None, word_list=None):
+        """Boolean mask of the trials whose image carries a label.
+
+        Give ``label`` or ``category`` (not both), as in
+        :meth:`laion_fmri.labels.Labels.images_with`. Trials of the
+        abstract images are left out unless ``abstract`` asks for them.
+        Without ``label`` and ``category`` the mask marks the trials of
+        the images ``dataset`` and ``abstract`` select:
+        ``trial_mask(abstract="only")`` marks the abstract images.
+
+        The mask fits the betas you load with the same ``session`` and
+        ``stimuli``: it has one entry per row of
+        ``sub.get_betas(session, stimuli=stimuli)``, so ``betas[mask]``
+        keeps the matching trials. A list of sessions gives a
+        ``{session: mask}`` dict, as :meth:`Subject.get_betas` gives a
+        dict of betas. Without ``session`` the mask covers every trial
+        of the subject, sessions in :meth:`Subject.get_sessions` order
+        (the rows of :attr:`Subject.metadata`, or of their ``stimuli``
+        subset).
+
+        Needs the labels files and the trial TSVs, not the stimulus
+        images. With the released trial TSVs (whose ``label`` column
+        names each trial's image) it does not need the stimulus metadata
+        CSV either; ``stimuli=`` on trial tables that name images by
+        ``stimulus_id`` reads it, as ``get_betas`` does.
+
+        Parameters
+        ----------
+        label : str, optional
+            One label, matched exactly; see
+            :meth:`laion_fmri.labels.Labels.images_with`.
+        category : str, optional
+            A category such as ``"dog"`` or ``"food"``, or the alias
+            ``"people"``: matches the category word and every label
+            under it.
+        session : str or list of str, optional
+            Session ID such as ``"ses-01"``, or a list of them.
+        stimuli : {"shared", "unique"}, optional
+            Keep only the trials of shared or unique images, the same
+            trials ``sub.get_betas(session, stimuli=stimuli)`` keeps.
+            This is the only filter that shortens the mask.
+        dataset : str or list of str, optional
+            Mark only trials of images from these datasets
+            (``"LAION"``, ``"THINGS"``, ``"THINGSplus"``, ``"NSD"``,
+            ``"OOD"``); the other trials stay in the mask as False.
+        abstract : {"exclude", "only", "include"}, default "exclude"
+            Leave the abstract images' trials unmarked, mark only them,
+            or mark every matching trial.
+        seen_by : {"most", "half", "few", "none"}, optional
+            Count a trial only if ``label`` is rated at least this
+            surely on its image. Author labels always count.
+        max_rank : int, optional
+            Count a trial only if ``label`` has ``label_idx <=
+            max_rank`` on its image.
+        word_list : {"THINGS", "MSCOCO", "LAION", "human", "author"}, optional
+            Match only labels of this word list; with ``"THINGS"`` or
+            ``"MSCOCO"``, ``label`` is a THINGS or MS-COCO name. See
+            :meth:`laion_fmri.labels.Labels.images_with`.
+
+        Returns
+        -------
+        numpy.ndarray of bool, or dict of str to numpy.ndarray
+            A dict keyed by session if ``session`` is a list.
+
+        Raises
+        ------
+        KeyError
+            If no image carries ``label``, or ``category`` is not a
+            category.
+        TypeError
+            If both ``label`` and ``category`` are given, the one given
+            is not a string, or ``seen_by``, ``max_rank`` or
+            ``word_list`` is given without either.
+        ValueError
+            If a session is not a session of this subject, ``stimuli``
+            is not ``"shared"`` or ``"unique"``, or a filter value is
+            invalid.
+        FileNotFoundError
+            If the labels files are missing (``laion-fmri
+            download-labels``).
+        DataNotDownloadedError
+            If a needed trial TSV is missing.
+
+        Examples
+        --------
+        >>> betas = sub.get_betas("ses-01")
+        >>> mask = sub.labels.trial_mask("dog", session="ses-01",
+        ...                              seen_by="most")
+        >>> dog_betas = betas[mask]
+        >>> shared = sub.get_betas("ses-01", stimuli="shared")
+        >>> people = sub.labels.trial_mask(category="people",
+        ...                                session="ses-01",
+        ...                                stimuli="shared")
+        >>> people_betas = shared[people]
+        >>> abstract = sub.labels.trial_mask(session="ses-01",
+        ...                                  abstract="only")
+        """
+        from laion_fmri.labels import _check_filters, _check_subset
+
+        several = isinstance(session, (list, tuple))
+        sessions = list(session) if several else [session]
+        for ses in sessions:
+            if ses is not None:
+                self._check_session(ses)
+        _check_subset(stimuli, dataset, abstract)
+        _check_filters(seen_by, max_rank, word_list)
+        # stimuli= cuts the mask below; dataset= and abstract= pick images
+        images = set(self._labels()._find_images(
+            label, category, seen_by, max_rank, word_list,
+            caller="trial_mask", dataset=dataset, abstract=abstract,
+        ))
+        if several:
+            return {
+                ses: self._session_mask(images, ses, stimuli)
+                for ses in sessions
+            }
+        if session is not None:
+            return self._session_mask(images, session, stimuli)
+        parts = [self._session_mask(images, ses, stimuli)
+                 for ses in self._subject.get_sessions()]
+        return np.concatenate(parts) if parts else np.array([], dtype=bool)
+
+    def _session_mask(self, images, session, stimuli):
+        """Mask of one session's trials (or their ``stimuli`` subset)."""
+        mask = _in_set(self._session_images(session), images)
+        if stimuli is not None:
+            mask = mask[self._subject._stimulus_trial_filter(
+                stimuli, session,
+            )]
+        return mask

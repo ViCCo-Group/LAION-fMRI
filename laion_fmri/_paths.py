@@ -806,6 +806,28 @@ def captions_path(data_dir):
     return stimuli_dir_path(data_dir) / "task-images_desc-captions.csv"
 
 
+def labels_path(data_dir):
+    """CSV of per-stimulus labels, long form.
+
+    One row per image x label. Columns:
+    ``image_name``, ``label_idx``, ``label``, ``source``, ``category``,
+    ``share``, ``clicks_good``, ``clicks_bad``, ``noclicks_good``,
+    ``noclicks_bad``.
+    """
+    return stimuli_dir_path(data_dir) / "task-images_desc-labels.csv"
+
+
+def label_dictionary_path(data_dir):
+    """CSV of the label dictionary, one row per label.
+
+    Columns: ``label``, ``source``, ``things_id``, ``mscoco_id``,
+    ``things_category``, ``laion_category``, ``n_images``.
+    """
+    return (
+        stimuli_dir_path(data_dir) / "task-images_desc-labeldictionary.csv"
+    )
+
+
 # ── Dataset-level files ─────────────────────────────────────────
 
 def participants_tsv_path(data_dir):
