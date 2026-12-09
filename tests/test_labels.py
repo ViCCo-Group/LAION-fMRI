@@ -1696,6 +1696,27 @@ def test_dataset_and_stimuli_need_release_image_names(labels):
     assert labels.images_with(abstract="only") == ["stim_002"]
 
 
+def test_label_search_counts_match_dictionary_n_images(subset_labels):
+    # Built from the CSV text, not through the loader.
+    carried, abstract = {}, set()
+    for line in SUBSET_CSV.splitlines()[1:]:
+        image, _, label, source = line.split(",")[:4]
+        carried.setdefault(label, set()).add(image)
+        if source == "author":
+            abstract.add(image)
+    lab = subset_labels
+    counts = lab.dictionary.set_index("label")["n_images"]
+    assert set(counts.index) == set(carried)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for label, n_images in counts.items():
+            found = lab.images_with(label, abstract="include")
+            assert len(found) == len(set(found)) == n_images, label
+            assert set(found) == carried[label], label
+            assert set(lab.images_with(label)) == (
+                carried[label] - abstract), label
+
+
 # trial_mask on a subject whose trial TSVs use release image names
 # (as the released events TSVs do, in their ``label`` column).
 def _release_name(i):
@@ -1945,6 +1966,15 @@ def test_released_label_files_fit_the_loader(tmp_path, monkeypatch):
                for part in value.split(";")}
     assert sources <= set(WORD_LISTS)
     assert set(meta["label"]) <= known_labels
+
+    # n_images == what a label search finds (abstract images included).
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for label, n_images in dictionary.set_index("label")[
+            "n_images"
+        ].items():
+            found = labels.images_with(label, abstract="include")
+            assert len(found) == len(set(found)) == n_images, label
 
     # A second run finds every file up to date (MD5 or size).
     fetched = []
