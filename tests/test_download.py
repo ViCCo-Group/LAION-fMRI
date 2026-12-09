@@ -461,7 +461,7 @@ def test_download_labels_fetches_all_four_files(configured_env):
     ), patch("laion_fmri.download.download_key") as mock_download:
         paths = download_labels(data_dir=str(configured_env))
 
-    mock_accept.assert_called_once()
+    mock_accept.assert_not_called()   # labels need no license step
     stimuli = configured_env / "stimuli"
     assert paths == {
         "labels": stimuli / "task-images_desc-labels.csv",
@@ -483,7 +483,7 @@ def test_download_labels_skips_files_already_up_to_date(configured_env):
     # Right size: skipped. Wrong size: fetched again.
     (stimuli / "task-images_desc-labels.csv").write_bytes(b"x" * 10)
     (stimuli / "task-images_desc-labels.json").write_bytes(b"x" * 3)
-    with patch("laion_fmri.download.accept_license"), patch(
+    with patch(
         "laion_fmri.download._list_label_objects",
         return_value=_label_listing(),
     ), patch("laion_fmri.download.download_key") as mock_download:
@@ -501,7 +501,7 @@ def test_download_labels_does_nothing_when_up_to_date(
     for key in _LABEL_KEYS:
         (stimuli / key.split("/")[-1]).write_bytes(b"x" * 10)
     etags = {k: _md5(b"x" * 10) for k in _LABEL_KEYS}
-    with patch("laion_fmri.download.accept_license"), patch(
+    with patch(
         "laion_fmri.download._list_label_objects",
         return_value=_label_listing(etags=etags),
     ), patch("laion_fmri.download.download_key") as mock_download:
@@ -522,7 +522,7 @@ def test_download_labels_refetches_a_changed_file_of_the_same_size(
         (stimuli / key.split("/")[-1]).write_bytes(b"x" * 10)
     etags = {k: _md5(b"x" * 10) for k in _LABEL_KEYS}
     etags[_LABEL_KEYS[2]] = _md5(b"x" * 9 + b"y")
-    with patch("laion_fmri.download.accept_license"), patch(
+    with patch(
         "laion_fmri.download._list_label_objects",
         return_value=_label_listing(etags=etags),
     ), patch("laion_fmri.download.download_key") as mock_download:
@@ -544,7 +544,7 @@ def test_download_labels_falls_back_to_size_without_an_md5_etag(
     for key in _LABEL_KEYS:
         (stimuli / key.split("/")[-1]).write_bytes(b"x" * 10)
     etags = {k: etag for k in _LABEL_KEYS}
-    with patch("laion_fmri.download.accept_license"), patch(
+    with patch(
         "laion_fmri.download._list_label_objects",
         return_value=_label_listing(etags=etags),
     ), patch("laion_fmri.download.download_key") as mock_download:
@@ -558,7 +558,7 @@ def test_download_labels_raises_when_a_file_is_missing_on_s3(
 ):
     listing = [o for o in _label_listing() if "labeldictionary.json"
                not in o["Key"]]
-    with patch("laion_fmri.download.accept_license"), patch(
+    with patch(
         "laion_fmri.download._list_label_objects", return_value=listing,
     ), patch("laion_fmri.download.download_key") as mock_download:
         with pytest.raises(RuntimeError, match="labeldictionary.json"):
@@ -569,7 +569,7 @@ def test_download_labels_raises_when_a_file_is_missing_on_s3(
 
 def test_download_labels_expands_home(tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(tmp_path))
-    with patch("laion_fmri.download.accept_license"), patch(
+    with patch(
         "laion_fmri.download._list_label_objects",
         return_value=_label_listing(),
     ), patch("laion_fmri.download.download_key") as mock_download:
@@ -579,6 +579,29 @@ def test_download_labels_expands_home(tmp_path, monkeypatch):
     assert paths["labels"] == stimuli / "task-images_desc-labels.csv"
     assert all(c.args[2].parent == stimuli
                for c in mock_download.call_args_list)
+
+
+def test_download_labels_needs_no_license_and_no_configured_folder(
+    tmp_path, monkeypatch,
+):
+    # Labels are public: no prompt, no marker, no configured data folder.
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "empty_config"))
+
+    def no_prompt(*args):
+        raise AssertionError("download_labels asked for input")
+
+    monkeypatch.setattr("builtins.input", no_prompt)
+    with patch(
+        "laion_fmri.download._list_label_objects",
+        return_value=_label_listing(),
+    ), patch("laion_fmri.download.download_key") as mock_download:
+        paths = download_labels(data_dir=str(tmp_path / "labels"))
+
+    stimuli = tmp_path / "labels" / "stimuli"
+    assert paths["dictionary"] == (
+        stimuli / "task-images_desc-labeldictionary.csv")
+    assert mock_download.call_count == 4
+    assert not (tmp_path / "labels" / ".laion_fmri").exists()
 
 
 def test_list_label_objects_keeps_size_and_etag():

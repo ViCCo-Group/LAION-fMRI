@@ -602,9 +602,9 @@ def download_labels(data_dir=None):
       its word lists, THINGS and MS-COCO ids and categories
     * the ``.json`` sidecar of each CSV, which describes its columns
 
-    These are dataset-wide stimulus metadata (one set of files for all
-    subjects), shipped under the same CC0 license as the rest of the
-    fMRI data: no Data Use Agreement, no signed URLs.
+    These are dataset-wide public files (one set for all subjects): no
+    license prompt, no Data Use Agreement, no signed URLs. With
+    ``data_dir`` given, no configured data directory is needed.
 
     The download is **idempotent**: files that match the S3 copy are
     skipped, so re-running an interrupted transfer only fetches what's
@@ -627,8 +627,6 @@ def download_labels(data_dir=None):
     if data_dir is None:
         data_dir = get_data_dir()
     data_dir = Path(data_dir).expanduser()
-
-    accept_license()
 
     bucket_objects = _list_label_objects()
     sizes = {o["Key"]: o["Size"] for o in bucket_objects}

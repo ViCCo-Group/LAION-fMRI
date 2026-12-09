@@ -2017,7 +2017,7 @@ class _SubjectLabels:
         >>> abstract = sub.labels.trial_mask(session="ses-01",
         ...                                  abstract="only")
         """
-        from laion_fmri.labels import _check_subset
+        from laion_fmri.labels import _check_filters, _check_subset
 
         several = isinstance(session, (list, tuple))
         sessions = list(session) if several else [session]
@@ -2025,6 +2025,7 @@ class _SubjectLabels:
             if ses is not None:
                 self._check_session(ses)
         _check_subset(stimuli, dataset, abstract)
+        _check_filters(seen_by, max_rank, word_list)
         # stimuli= cuts the mask below; dataset= and abstract= pick images
         images = set(self._labels()._find_images(
             label, category, seen_by, max_rank, word_list,

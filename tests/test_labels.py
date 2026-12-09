@@ -1,5 +1,6 @@
 """Tests for the per-stimulus labels reader (laion_fmri.labels)."""
 
+import re
 import warnings
 from pathlib import Path
 
@@ -587,7 +588,7 @@ def test_dictionary_table(cat_labels):
         "laion_category", "n_images",
     ]
     assert len(d) == 14
-    assert d["n_images"].dtype == "int64"
+    assert d["n_images"].dtype == "Int64"
     # Labels stay text; empty ids and categories are missing.
     assert {"NA", "none"} <= set(d["label"])
     crowd = d.set_index("label").loc["crowd"]
@@ -1789,6 +1790,103 @@ def test_trial_mask_subset_errors_and_warning(release_subject):
     assert Path(record[0].filename).name == "test_labels.py"
 
 
+# ── checks first, missing columns, empty cells, id hints ──────
+
+
+def test_filters_are_checked_before_the_label_lookup(cat_labels):
+    # No category warning and no "unknown label" error first: the bad
+    # filter value is named.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        with pytest.raises(ValueError, match="max_rank"):
+            cat_labels.images_with("dog", max_rank=0)
+        with pytest.raises(ValueError, match="seen_by must be"):
+            cat_labels.images_with("dgo", seen_by="bogus")
+        with pytest.raises(ValueError, match="word_list must be"):
+            cat_labels.images_with("dgo", word_list="COCO")
+        with pytest.raises(ValueError, match="seen_by must be"):
+            cat_labels.list("stim_999", seen_by="bogus")
+        with pytest.raises(ValueError, match="max_rank"):
+            cat_labels.get("stim_999", max_rank=0)
+
+
+def test_filters_are_checked_before_the_dictionary_is_needed(search_labels):
+    with pytest.raises(ValueError, match="seen_by must be"):
+        search_labels.list("stim_001", seen_by="all", word_list="THINGS")
+
+
+def test_trial_mask_checks_filters_before_reading_files(
+    synthetic_data_dir, monkeypatch,
+):
+    sub = _setup_subject(synthetic_data_dir, "tsv_only", monkeypatch,
+                         with_labels=False)
+    with pytest.raises(ValueError, match="seen_by must be"):
+        sub.labels.trial_mask("dog", seen_by="all")
+    with pytest.raises(ValueError, match="max_rank"):
+        sub.labels.trial_mask("dog", session="ses-01", max_rank=0)
+    with pytest.raises(ValueError, match="word_list must be"):
+        sub.labels.trial_mask("dog", session=["ses-01"], word_list="COCO")
+
+
+def _drop_column(text, column):
+    """CSV text without one column (the test CSVs hold no quoted
+    commas)."""
+    lines = text.splitlines()
+    i = lines[0].split(",").index(column)
+    return "".join(
+        ",".join(f for j, f in enumerate(line.split(",")) if j != i) + "\n"
+        for line in lines
+    )
+
+
+@pytest.mark.parametrize("column", ["source", "category"])
+def test_labels_file_without_a_used_column_raises(tmp_path, column):
+    _write_labels(tmp_path, _drop_column(LABELS_CSV, column))
+    with pytest.raises(ValueError, match=rf"lacks the column\(s\) "
+                                         rf"\['{column}'\]"):
+        _ = Labels(data_dir=tmp_path).metadata
+
+
+def test_dictionary_without_source_raises(tmp_path):
+    _write_labels(tmp_path, CATEGORY_CSV)
+    _write_dictionary(tmp_path, _drop_column(DICTIONARY_CSV, "source"))
+    with pytest.raises(ValueError, match=r"lacks the column\(s\) "
+                                         r"\['source'\]"):
+        _ = Labels(data_dir=tmp_path).dictionary
+
+
+def test_empty_n_images_cell_does_not_break_category_search(tmp_path):
+    _write_labels(tmp_path, CATEGORY_CSV)
+    _write_dictionary(tmp_path, DICTIONARY_CSV.replace(
+        "gopher,human,,,,animal,0", "gopher,human,,,,animal,"))
+    labels = Labels(data_dir=tmp_path)
+    counts = labels.dictionary.set_index("label")["n_images"]
+    assert pd.isna(counts["gopher"]) and counts["dog"] == 2
+    assert labels.images_with(category="animal") == [
+        "stim_000", "stim_004", "stim_003", "stim_002"]
+
+
+@pytest.mark.parametrize("name, word_list, owners", [
+    ("walker2", "THINGS", ["baby walker"]),
+    ("bicycle", "MSCOCO", ["bike"]),
+])
+def test_unknown_label_that_is_a_word_list_name_gets_a_hint(
+    wl_labels, name, word_list, owners,
+):
+    hint = re.escape(f"'{name}' is the {word_list} name of the label(s) "
+                     f"{owners!r}: search with word_list='{word_list}'")
+    with pytest.raises(KeyError, match=hint):
+        wl_labels.images_with(name)
+    assert wl_labels.images_with(name, word_list=word_list)
+
+
+def test_word_list_name_hint_needs_no_dictionary(search_labels):
+    with pytest.raises(KeyError) as info:
+        search_labels.images_with("walker2")
+    assert "No image carries the label 'walker2'" in str(info.value)
+    assert "name of the label" not in str(info.value)
+
+
 # ── Drift guard against the released files (network) ─────────
 
 
@@ -1796,10 +1894,10 @@ def test_trial_mask_subset_errors_and_warning(release_subject):
 def test_released_label_files_fit_the_loader(tmp_path, monkeypatch):
     """The loader's hand-made tables still fit the files on S3.
 
-    Downloads the four label files into a temp folder (own config, the
-    license prompt patched out) and checks what the code assumes about
-    them: the exclusion table, the shape words of the abstract images,
-    the image names and the known column values.
+    Downloads the four label files into a temp folder (own config; no
+    license step) and checks what the code assumes about them: the
+    exclusion table, the shape words of the abstract images, the image
+    names and the known column values.
     """
     from laion_fmri import download as download_module
     from laion_fmri.labels import (
@@ -1808,7 +1906,6 @@ def test_released_label_files_fit_the_loader(tmp_path, monkeypatch):
     )
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
-    monkeypatch.setattr(download_module, "accept_license", lambda: None)
     data_dir = tmp_path / "data"
     download_module.download_labels(data_dir=str(data_dir))
     labels = Labels(data_dir=data_dir)

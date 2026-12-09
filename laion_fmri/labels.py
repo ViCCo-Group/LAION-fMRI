@@ -130,7 +130,7 @@ _COUNT_COLUMNS = (
 )
 
 #: Columns the reader needs.
-_REQUIRED_COLUMNS = ("image_name", "label_idx", "label")
+_REQUIRED_COLUMNS = ("image_name", "label_idx", "label", "source", "category")
 
 #: Rating levels of the ``category`` column, from most to least sure.
 SEEN_BY_LEVELS = (
@@ -408,6 +408,13 @@ def _check_max_rank(max_rank):
     return int(max_rank)
 
 
+def _check_filters(seen_by, max_rank, word_list):
+    """Check the filter values before anything is read or looked up."""
+    _seen_by_levels(seen_by)
+    _check_max_rank(max_rank)
+    _check_word_list(word_list)
+
+
 def _filter_rows(rows, seen_by=None, max_rank=None):
     """Keep the label rows that pass ``seen_by`` and ``max_rank``.
 
@@ -455,16 +462,18 @@ def _read_dictionary_csv(path: Path) -> pd.DataFrame:
     """Read the label dictionary CSV with safe types.
 
     Labels and word lists stay text as written. Empty ids and
-    categories become missing values. ``n_images`` is a whole number.
+    categories become missing values. ``n_images`` is a whole number
+    (missing if empty).
     """
     df = pd.read_csv(
         path,
         dtype=str,
         keep_default_na=False,
-        na_values={c: [""] for c in _DICTIONARY_OPTIONAL},
+        na_values={c: [""] for c in (*_DICTIONARY_OPTIONAL, "n_images")},
     )
     missing = [
-        c for c in ("label", *_CATEGORY_COLUMNS) if c not in df.columns
+        c for c in ("label", "source", *_CATEGORY_COLUMNS)
+        if c not in df.columns
     ]
     if missing:
         raise ValueError(
@@ -472,7 +481,7 @@ def _read_dictionary_csv(path: Path) -> pd.DataFrame:
             f"found {list(df.columns)}."
         )
     if "n_images" in df.columns:
-        df["n_images"] = df["n_images"].astype("int64")
+        df["n_images"] = pd.to_numeric(df["n_images"]).astype("Int64")
     return df
 
 
@@ -598,6 +607,7 @@ class Labels:
             If ``word_list`` is used and the label dictionary file is
             missing (it says which list each label comes from).
         """
+        _check_filters(seen_by, max_rank, word_list)
         names = self._word_list_names(word_list)
         positions = self._positions(image_name)
         rows = self.metadata.iloc[positions]
@@ -783,6 +793,7 @@ class Labels:
         label, category = _plain(label), _plain(category)
         stimuli, datasets, abstract = _check_subset(stimuli, dataset,
                                                     abstract)
+        _check_filters(seen_by, max_rank, word_list)
         if label is not None and category is not None:
             raise TypeError(
                 "Give label or category, not both, e.g. "
@@ -1146,6 +1157,7 @@ class Labels:
         if canonical is None:
             message = f"No image carries the label {label!r}."
             known = pd.unique(self.metadata["label"]).tolist()
+            message += self._id_hint(label)
         else:
             names = self._word_list_names(canonical)
             message = f"No image carries a {canonical} label {label!r}."
@@ -1172,6 +1184,25 @@ class Labels:
         elif not is_category and canonical is None:
             message += " Labels are lowercase and matched exactly."
         return message
+
+    def _id_hint(self, label: str) -> str:
+        """Hint for a THINGS or MS-COCO name searched without
+        ``word_list`` (empty without the dictionary file)."""
+        if not self._dict_path.exists():
+            return ""
+        hint = ""
+        for word_list in _ID_COLUMNS:
+            owners = sorted(
+                lab for lab, name in self._word_list_names(word_list).items()
+                if name == label
+            )
+            if owners:
+                hint += (
+                    f" {label!r} is the {word_list} name of the label(s) "
+                    f"{owners}: search with word_list={word_list!r}, or "
+                    "use the label as written."
+                )
+        return hint
 
     def _word_list_names(self, word_list) -> dict[str, str] | None:
         """``{label: name}`` for the labels of a word list, or None.
