@@ -6,17 +6,18 @@ Every stimulus image carries 5 to 15 labels that name what the image
 shows, ordered by rank. For example, an image of a cemetery starts with the
 label ``gravestone`` and then goes on with ``cemetery``, ``grass`` and
 ``tree``. Each label also says how many raters saw it in the image, from
-seen by most to seen by none. The labels are public and need no stimulus
-images. With the :mod:`laion_fmri` data loader, you can search them and
-select the matching trials for a participant.
+seen by most to seen by none. With the :mod:`laion_fmri` data loader, you
+can search them and select the matching trials for a participant.
 
 Label finder
 ============
 
-Type a word to search the label dictionary. The left list shows labels
-that match its spelling, the right list labels with a related meaning.
-Click a label to see its categories, word sources and number of images, and
-the line of code that finds its images (see `Find images`_).
+Type a word to search the label dictionary and its categories. The left
+list shows the labels and categories that match its spelling, the right
+list labels with a related meaning. Click a label to see its categories,
+word sources and number of images, and the line of code that finds its
+images (see `Find images`_). Click a category to see its labels and the
+line of code that finds all their images (see `Categories`_).
 
 .. raw:: html
 
@@ -24,10 +25,9 @@ the line of code that finds its images (see `Find images`_).
    <div id="lf-label-finder" class="lf-finder"><noscript>The label finder needs JavaScript.</noscript></div>
    <script src="_static/label_finder/label_finder.js" defer></script>
 
-The finder uses the first version of the dictionary, with 2,846 labels.
-The 11 labels that raters added in the first rating study and the 129
-labels of the abstract images are not in it. The number of images counts
-the natural images only, as ``images_with`` does.
+The finder holds all 2,986 labels of the dictionary and its 814
+categories. The number of images counts the natural images, as
+``images_with`` does, and the abstract images are counted separately.
 
 How the labels were made
 ========================
@@ -242,26 +242,36 @@ order. The filters ``min_seen_by`` and ``max_rank`` work here too.
    len(labels.images_with("woman", min_seen_by="most"))  # 2262
    len(labels.images_with("woman", max_rank=1))  # 800
 
-A search for a label finds that label only. To include every label under
-a category, search with ``category=``. The category ``dog``, for example,
-holds the label ``dog`` and the 22 other labels under it, such as
-``puppy`` or ``chihuahua (dog)``. The category ``people`` holds the label
-``person``, which is also the category of single persons such as
-``woman``, and the labels for groups of people such as ``crowd``.
-A label that is also a category gives a warning that points to
+A search for a label leaves out the labels under it, that is, searching
+for the label ``dog`` does not find the images labeled ``puppy``. For
+that, you need the category, searched with ``category="dog"``. The
+category ``dog`` holds the label ``dog`` and the 22 other labels under
+it, such as ``puppy`` or ``chihuahua (dog)``. The category ``people``
+holds both single persons and groups of people (see `People`_).
+A label that is also a category gives a hint that points to
 ``category=``.
 
 .. code-block:: python
 
-   len(labels.images_with("dog"))  # 428, with a warning
+   len(labels.images_with("dog"))  # 428, with a hint
    len(labels.images_with(category="dog"))  # 440
    len(labels.images_with(category="people", min_seen_by="most"))  # 6940
 
-Labels must be spelled exactly as in the dictionary. An unknown label
-raises a ``KeyError`` that lists close matches, so ``bat`` suggests
-``bat (animal)`` and ``bat (baseball bat)``.
-:meth:`~laion_fmri.Labels.find` lists every label that contains a piece
-of text:
+Some labels carry their meaning in brackets, such as ``chihuahua (dog)``
+or ``water (drinkable)``. A search for the word alone finds them too, so
+``chihuahua`` works like ``chihuahua (dog)``. A word with several
+meanings, such as ``water``, finds all of them and gives a hint that
+names them. To search one meaning only, spell the label in full.
+
+.. code-block:: python
+
+   len(labels.images_with("chihuahua"))  # 13, as "chihuahua (dog)"
+   len(labels.images_with("water"))  # 1135, both meanings, with a hint
+   len(labels.images_with("water (drinkable)"))  # 77
+
+Labels are lower case. An unknown word raises a ``KeyError`` that lists
+close matches. :meth:`~laion_fmri.Labels.find` lists every label that
+contains a piece of text.
 
 .. code-block:: python
 
@@ -285,10 +295,48 @@ follows this nesting all the way down.
 
 :meth:`~laion_fmri.Labels.categories` lists all category names.
 :meth:`~laion_fmri.Labels.categories_of` gives the
-direct categories of a label, as in the dictionary, and
-:meth:`~laion_fmri.Labels.members` every label a category search uses,
-in alphabetical order. ``labels.dictionary`` holds the whole dictionary
-as one table.
+direct categories of a label, as in the dictionary. For a word without
+its meaning in brackets, such as ``water``, it gives the categories of
+all its labels, with a hint. :meth:`~laion_fmri.Labels.members` gives
+every label a category search uses, in alphabetical order.
+``labels.dictionary`` holds the whole dictionary as one table.
+
+People
+======
+
+Words for people are labels, and some of them are also categories.
+``woman``, ``man`` and ``crowd`` are labels. The category ``person`` holds
+the labels for single persons, such as ``woman``, ``baby`` or
+``astronaut``, and the label ``person`` itself. The category
+``group of people`` holds the 8 labels for groups, such as ``crowd``,
+``audience`` or ``orchestra``. The category ``people`` holds both.
+
+.. code-block:: python
+
+   labels.categories_of("woman")  # ['person', 'female']
+   labels.categories_of("crowd")  # ['group of people', 'people']
+   labels.members("group of people")
+   # ['audience', 'band', 'choir', 'crowd', 'family portrait',
+   #  'mariachi', 'orchestra', 'school class']
+
+   len(labels.images_with("woman"))  # 2824
+   len(labels.images_with("person"))  # 2269, the label only, with a hint
+   len(labels.images_with(category="person"))  # 8872, single persons
+   len(labels.images_with(category="group of people"))  # 1098, groups
+   len(labels.images_with(category="people"))  # 9036, both
+
+To find images with single persons but without a group label, take the
+group images out of the person images.
+
+.. code-block:: python
+
+   persons = set(labels.images_with(category="person"))
+   groups = set(labels.images_with(category="group of people"))
+   len(persons - groups)  # 7938
+
+A label for a single person does not mean that the image shows only one
+person. An image can carry both ``woman`` and ``man``, or ``woman`` and
+``crowd``.
 
 Word sources
 ============
@@ -328,7 +376,7 @@ The 113 abstract images are left out of every search by default, so that
 the abstract labels do not mix with the labels of the natural images.
 ``abstract="only"`` finds only them, and ``abstract="include"`` finds
 both. When a search finds nothing only because of this default, a
-warning says so.
+hint says so.
 
 .. code-block:: python
 
@@ -504,18 +552,23 @@ Good to know
   ``arrow``, ``diamond``, ``heart``, ``orange``, ``star`` and ``triangle``
   are abstract labels. On the photos, the same words
   carry a meaning in brackets, such as ``orange (fruit)`` or
-  ``star (sky)``. A search for a plain word gives a warning that names
-  them, and ``labels.find("orange", abstract="include")`` lists all
-  spellings.
+  ``star (sky)``. A search for a plain word finds the plain label and all
+  these labels, with a hint that names them. By default it finds the
+  photos only, so ``star`` finds 273 images, and ``abstract="only"``
+  finds the 2 abstract images of ``star``.
+  ``labels.find("orange", abstract="include")`` lists all spellings.
 * **THINGS names that look like other labels.** With
   ``word_source="THINGS"``, the names ``arrow``, ``cooker``, ``diamond``,
   ``orange`` and ``triangle`` mean ``arrow (weapon)``, ``crock pot``,
   ``diamond (gemstone)``, ``orange (fruit)`` and
-  ``triangle (musical instrument)``. Without ``word_source``, the same names
-  find other labels.
-* **Warnings in loops.** A loop of label searches over
-  ``labels.members(...)`` gives the warnings above for some labels. Wrap
-  it in ``warnings.catch_warnings()``, or search once with ``category=``.
+  ``triangle (musical instrument)``. Without ``word_source``, ``cooker``
+  is a label of its own, and the other four words find all their
+  spellings, as in the bullet above.
+* **Hints in loops.** A loop of label searches over
+  ``labels.members(...)`` gives the hints above for some labels. To turn
+  them off, wrap the loop in ``warnings.catch_warnings()`` with
+  ``warnings.simplefilter("ignore", laion_fmri.LabelHint)``, or search
+  once with ``category=``.
   The label ``gopher`` is in the dictionary but on no image, so it gives
   an empty list.
 * **Trial numbers count the sessions on disk.** ``sub.labels.list`` and
@@ -529,8 +582,10 @@ Good to know
 * **New downloads need new objects.** After ``download_labels()``, a new
   ``Labels()`` or ``load_subject()`` reads the new files. Objects made
   before keep the old ones.
-* **Spelling.** Labels and categories must match the dictionary exactly,
-  so ``"Dog"`` raises a ``KeyError``. ``min_seen_by``, ``word_source``,
+* **Spelling.** Labels and categories are lower case and spelled as in
+  the dictionary, so ``"Dog"`` raises a ``KeyError``. Only the meaning in
+  brackets of a label can be left out (see `Find images`_).
+  ``min_seen_by``, ``word_source``,
   ``dataset`` and ``abstract`` take any case, and ``stimuli`` is lower case
   as in ``get_betas``.
 

@@ -110,6 +110,65 @@ ul.lf-finder-list {
     border-radius: 0 0.3rem 0.3rem 0;
 }
 
+/* Category rows: a light grey background (a tint of the text colour, so it
+ * works in light and dark mode). */
+.lf-finder-pick.lf-finder-cat {
+    background: color-mix(in srgb, var(--color-foreground-primary) 7%, transparent);
+}
+
+.lf-finder-pick.lf-finder-cat:hover,
+.lf-finder-pick.lf-finder-cat:focus,
+.lf-finder-pick.lf-finder-cat.lf-finder-on {
+    background: color-mix(in srgb, var(--color-foreground-primary) 13%, transparent);
+}
+
+.lf-finder-tag {
+    margin-left: 0.45rem;
+    padding: 0 0.3rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    vertical-align: 0.1em;
+    color: var(--color-foreground-muted);
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.25rem;
+}
+
+.lf-finder-subhead {
+    margin-top: 0.8rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-foreground-muted);
+}
+
+.lf-finder-members {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    max-height: 9.5rem;
+    margin-top: 0.35rem;
+    overflow-y: auto;
+}
+
+.lf-finder-member {
+    padding: 0.1rem 0.45rem;
+    font: inherit;
+    font-size: 0.82rem;
+    color: var(--color-foreground-primary);
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.3rem;
+    cursor: pointer;
+}
+
+.lf-finder-member:hover,
+.lf-finder-member:focus-visible {
+    border-color: var(--color-brand-primary);
+}
+
 .lf-finder-count {
     font-size: 0.8rem;
     color: var(--color-foreground-muted);

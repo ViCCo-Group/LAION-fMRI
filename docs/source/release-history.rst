@@ -36,7 +36,9 @@ files are kept in ``archive/labels/``.
 
 The package reads the labels with ``laion_fmri.download_labels()`` and
 ``laion_fmri.Labels`` (also ``stim.labels``), and links them to the
-trials of one participant with ``sub.labels``. To use them, upgrade the
+trials of one participant with ``sub.labels``. A label search also
+works with the word alone, without its meaning in brackets, so
+``chihuahua`` finds ``chihuahua (dog)``. To use them, upgrade the
 LAION-fMRI package:
 
 .. code-block:: bash
