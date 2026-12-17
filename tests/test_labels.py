@@ -28,17 +28,17 @@ from tests.conftest import N_REPS_PER_STIMULUS, N_SHARED, N_STIMULI
 # * stim_001's rows are not in rank order in the file,
 # * stim_002 has author labels with empty rating fields.
 HEADER = (
-    "image_name,label_idx,label,source,category,share,"
+    "image_name,label_rank,label,labeled_by,seen_by,share,"
     "clicks_good,clicks_bad,noclicks_good,noclicks_bad\n"
 )
 LABELS_CSV = HEADER + """\
 stim_000,1,dog,model,seen by most,100,3,1,0,0
-stim_000,2,grass,human,seen by half,50,1,1,2,0
-stim_000,3,2,recovered,seen by few,25,1,0,3,0
+stim_000,2,grass,rater,seen by half,50,1,1,2,0
+stim_000,3,2,rater,seen by few,25,1,0,3,0
 stim_001,2,nan,model,seen by none,0,0,0,4,0
 stim_001,1,person,model,seen by most,75,2,1,1,0
-stim_001,3,NA,filler,seen by half,67,2,0,1,0
-stim_001,4,none,human,seen by few,33,1,0,2,0
+stim_001,3,NA,model,seen by half,67,2,0,1,0
+stim_001,4,none,rater,seen by few,33,1,0,2,0
 stim_002,1,circle,author,,,,,,
 stim_002,2,red,author,,,,,,
 """
@@ -97,8 +97,30 @@ def test_data_dir_expands_home(tmp_path, monkeypatch):
 
 def test_missing_required_column_raises(tmp_path):
     _write_labels(tmp_path, "image_name,label\nstim_000,dog\n")
-    with pytest.raises(ValueError, match="label_idx"):
+    with pytest.raises(ValueError, match="label_rank"):
         _ = Labels(data_dir=tmp_path).metadata
+
+
+# Header and values of the labels file before the column renames.
+OLD_LABELS_CSV = (
+    "image_name,label_idx,label,source,category,share,"
+    "clicks_good,clicks_bad,noclicks_good,noclicks_bad\n"
+    "stim_000,1,dog,human,seen by most,100,3,1,0,0\n"
+    "stim_000,2,grass,filler,seen by half,50,1,1,2,0\n"
+)
+
+
+def test_old_labels_file_gives_the_plain_missing_column_error(tmp_path):
+    # No fallback for the old column names.
+    _write_labels(tmp_path, OLD_LABELS_CSV)
+    labels = Labels(data_dir=tmp_path)
+    message = re.escape(
+        "lacks the column(s) ['label_rank', 'labeled_by', 'seen_by']"
+    )
+    with pytest.raises(ValueError, match=message):
+        _ = labels.metadata
+    with pytest.raises(ValueError, match=message):
+        labels.list("stim_000")
 
 
 # ── metadata and types ────────────────────────────────────────
@@ -124,18 +146,18 @@ def test_tricky_labels_stay_text(labels):
 
 def test_rating_columns_are_nullable_integers(labels):
     meta = labels.metadata
-    assert meta["label_idx"].dtype == "int64"
+    assert meta["label_rank"].dtype == "int64"
     assert meta["share"].dtype == "Int64"
-    author = meta[meta["source"] == "author"]
+    author = meta[meta["labeled_by"] == "author"]
     assert author["share"].isna().all()
-    assert author["category"].isna().all()
+    assert author["seen_by"].isna().all()
     assert author["clicks_good"].isna().all()
-    rated = meta[meta["source"] != "author"]
+    rated = meta[meta["labeled_by"] != "author"]
     assert not rated["share"].isna().any()
-    assert not rated["category"].isna().any()
+    assert not rated["seen_by"].isna().any()
     first = meta.iloc[0]
     assert first["share"] == 100
-    assert first["category"] == "seen by most"
+    assert first["seen_by"] == "seen by most"
 
 
 # ── per-image access ──────────────────────────────────────────
@@ -150,7 +172,7 @@ def test_list_in_rank_order(labels):
 
 def test_get_returns_sorted_rows(labels):
     rows = labels.get("stim_001")
-    assert rows["label_idx"].tolist() == [1, 2, 3, 4]
+    assert rows["label_rank"].tolist() == [1, 2, 3, 4]
     assert rows.index.tolist() == [0, 1, 2, 3]
     assert set(rows["image_name"]) == {"stim_001"}
 
@@ -165,35 +187,35 @@ def test_unknown_image_raises(labels):
 # ── filters on one image ──────────────────────────────────────
 
 
-@pytest.mark.parametrize("seen_by, expected", [
+@pytest.mark.parametrize("min_seen_by, expected", [
     (None, ["dog", "grass", "2"]),
     ("most", ["dog"]),
     ("half", ["dog", "grass"]),
     ("few", ["dog", "grass", "2"]),
     ("none", ["dog", "grass", "2"]),
 ])
-def test_seen_by_keeps_that_level_and_above(labels, seen_by, expected):
-    assert labels.list("stim_000", seen_by=seen_by) == expected
+def test_min_seen_by_keeps_that_level_and_above(labels, min_seen_by, expected):
+    assert labels.list("stim_000", min_seen_by=min_seen_by) == expected
 
 
-def test_seen_by_skips_lower_levels_between_higher_ones(labels):
+def test_min_seen_by_skips_lower_levels_between_higher_ones(labels):
     # stim_001: person (most), nan (none), NA (half), none (few).
-    assert labels.list("stim_001", seen_by="most") == ["person"]
-    assert labels.list("stim_001", seen_by="half") == ["person", "NA"]
-    assert labels.list("stim_001", seen_by="few") == [
+    assert labels.list("stim_001", min_seen_by="most") == ["person"]
+    assert labels.list("stim_001", min_seen_by="half") == ["person", "NA"]
+    assert labels.list("stim_001", min_seen_by="few") == [
         "person", "NA", "none",
     ]
 
 
-def test_seen_by_full_text_and_case(labels):
-    assert labels.list("stim_000", seen_by="seen by half") == [
+def test_min_seen_by_full_text_and_case(labels):
+    assert labels.list("stim_000", min_seen_by="seen by half") == [
         "dog", "grass",
     ]
-    assert labels.list("stim_000", seen_by=" Half ") == ["dog", "grass"]
+    assert labels.list("stim_000", min_seen_by=" Half ") == ["dog", "grass"]
 
 
-def test_author_labels_pass_seen_by(labels):
-    assert labels.list("stim_002", seen_by="most") == ["circle", "red"]
+def test_author_labels_pass_min_seen_by(labels):
+    assert labels.list("stim_002", min_seen_by="most") == ["circle", "red"]
 
 
 @pytest.mark.parametrize("max_rank, expected", [
@@ -205,28 +227,30 @@ def test_max_rank(labels, max_rank, expected):
     assert labels.list("stim_000", max_rank=max_rank) == expected
 
 
-def test_max_rank_uses_file_rank_with_seen_by(labels):
+def test_max_rank_uses_file_rank_with_min_seen_by(labels):
     # "NA" is seen by half but has rank 3, so max_rank=2 drops it.
-    assert labels.list("stim_001", seen_by="half", max_rank=2) == ["person"]
-    assert labels.list("stim_002", seen_by="most", max_rank=1) == ["circle"]
+    assert labels.list("stim_001", min_seen_by="half", max_rank=2) == [
+        "person"]
+    assert labels.list("stim_002", min_seen_by="most", max_rank=1) == [
+        "circle"]
 
 
 def test_get_with_filters_returns_filtered_rows(labels):
-    rows = labels.get("stim_001", seen_by="half")
+    rows = labels.get("stim_001", min_seen_by="half")
     assert rows["label"].tolist() == ["person", "NA"]
-    assert rows["category"].tolist() == ["seen by most", "seen by half"]
+    assert rows["seen_by"].tolist() == ["seen by most", "seen by half"]
     assert rows.index.tolist() == [0, 1]
 
 
 @pytest.mark.parametrize("bad", ["all", "seen by all", "present", ""])
-def test_invalid_seen_by_raises(labels, bad):
-    with pytest.raises(ValueError, match="seen_by must be"):
-        labels.list("stim_000", seen_by=bad)
+def test_invalid_min_seen_by_raises(labels, bad):
+    with pytest.raises(ValueError, match="min_seen_by must be"):
+        labels.list("stim_000", min_seen_by=bad)
 
 
-def test_seen_by_wrong_type_raises(labels):
-    with pytest.raises(TypeError, match="seen_by"):
-        labels.list("stim_000", seen_by=3)
+def test_min_seen_by_wrong_type_raises(labels):
+    with pytest.raises(TypeError, match="min_seen_by"):
+        labels.list("stim_000", min_seen_by=3)
 
 
 @pytest.mark.parametrize("bad, error", [
@@ -251,7 +275,7 @@ def test_invalid_max_rank_raises(labels, bad, error):
 #   stim_005  rank 2, author (not rated)
 SEARCH_CSV = HEADER + """\
 stim_004,1,grass,model,seen by most,100,4,0,0,0
-stim_004,2,dog,human,seen by most,75,3,0,1,0
+stim_004,2,dog,rater,seen by most,75,3,0,1,0
 stim_001,1,dog,model,seen by most,100,4,0,0,0
 stim_001,2,ball,model,seen by half,50,2,0,2,0
 stim_000,1,cat,model,seen by most,100,4,0,0,0
@@ -260,7 +284,7 @@ stim_003,1,dog,model,seen by few,25,1,0,3,0
 stim_003,2,fence,model,seen by none,0,0,0,4,0
 stim_002,1,tree,model,seen by most,100,4,0,0,0
 stim_002,2,grass,model,seen by most,75,3,0,1,0
-stim_002,3,dog,filler,seen by none,0,0,0,4,0
+stim_002,3,dog,model,seen by none,0,0,0,4,0
 stim_005,1,circle,author,,,,,,
 stim_005,2,dog,author,,,,,,
 """
@@ -280,16 +304,16 @@ def test_images_with_orders_by_rank_then_dataset_order(search_labels):
     ]
 
 
-@pytest.mark.parametrize("seen_by, expected", [
+@pytest.mark.parametrize("min_seen_by, expected", [
     ("most", ["stim_001", "stim_004", "stim_005"]),
     ("half", ["stim_001", "stim_004", "stim_000", "stim_005"]),
     ("few", ["stim_001", "stim_003", "stim_004", "stim_000", "stim_005"]),
     ("none", ["stim_001", "stim_003", "stim_004", "stim_000", "stim_005",
               "stim_002"]),
 ])
-def test_images_with_seen_by(search_labels, seen_by, expected):
+def test_images_with_min_seen_by(search_labels, min_seen_by, expected):
     assert search_labels.images_with(
-        "dog", seen_by=seen_by, abstract="include",
+        "dog", min_seen_by=min_seen_by, abstract="include",
     ) == expected
 
 
@@ -298,7 +322,7 @@ def test_images_with_max_rank(search_labels):
         "stim_001", "stim_003",
     ]
     assert search_labels.images_with(
-        "dog", seen_by="most", max_rank=1,
+        "dog", min_seen_by="most", max_rank=1,
     ) == ["stim_001"]
 
 
@@ -309,7 +333,7 @@ def test_images_with_other_label_and_ties(search_labels):
 
 def test_images_with_filters_can_leave_nothing(search_labels):
     assert search_labels.images_with("fence") == ["stim_003"]
-    assert search_labels.images_with("fence", seen_by="few") == []
+    assert search_labels.images_with("fence", min_seen_by="few") == []
 
 
 def test_images_with_matches_exactly(search_labels):
@@ -343,8 +367,8 @@ def test_images_with_needs_one_string(search_labels):
 
 
 def test_images_with_invalid_filters_raise(search_labels):
-    with pytest.raises(ValueError, match="seen_by must be"):
-        search_labels.images_with("dog", seen_by="all")
+    with pytest.raises(ValueError, match="min_seen_by must be"):
+        search_labels.images_with("dog", min_seen_by="all")
     with pytest.raises(ValueError, match="max_rank"):
         search_labels.images_with("dog", max_rank=0)
 
@@ -373,9 +397,9 @@ stim_000,2,cat,model,seen by half,50,2,0,2,0
 stim_001,1,tree,model,seen by most,100,4,0,0,0
 stim_001,2,man,model,seen by few,25,1,0,3,0
 stim_002,1,crowd,model,seen by most,100,4,0,0,0
-stim_002,2,beagle,filler,seen by none,0,0,0,4,0
+stim_002,2,beagle,model,seen by none,0,0,0,4,0
 stim_004,1,cat,model,seen by most,100,4,0,0,0
-stim_004,2,woman,human,seen by half,50,2,0,2,0
+stim_004,2,woman,rater,seen by half,50,2,0,2,0
 stim_005,1,circle,author,,,,,,
 stim_005,2,dog,author,,,,,,
 """
@@ -384,25 +408,30 @@ stim_005,2,dog,author,,,,,,
 #   animal -> dog, cat, gopher, pet      (animal is also a label)
 #   pet    -> dog, cat, animal           (loop: animal <-> pet)
 #   dog    -> beagle                     (dog is a label and a category)
-#   human  -> man, woman;  group of people -> crowd   ("people" alias)
+#   people -> person, crowd, family portrait
+#   person -> man, woman, family portrait  (person is a label too)
+#   group of people -> crowd, family portrait
 #   plant  -> grass, tree
-# gopher is on no image. "none" and "NA" check that labels stay text.
+# gopher, person and family portrait are on no image. "none" and "NA"
+# check that labels stay text.
 DICTIONARY_CSV = """\
-label,source,things_id,mscoco_id,things_category,laion_category,n_images
-NA,human,,,,,0
+label,word_source,things_id,mscoco_id,things_category,laion_category,n_images
+NA,rater,,,,,0
 animal,THINGS,animal,,pet,,0
 beagle,THINGS,beagle,,dog,,2
 cat,THINGS;MSCOCO,cat,cat,animal;pet,,2
 circle,author,,,,,1
-crowd,LAION,,,,group of people,1
+crowd,LAION,,,,group of people;people,1
 dog,THINGS;MSCOCO,dog,dog,animal;pet,,2
-gopher,human,,,,animal,0
+family portrait,LAION,,,,group of people;person;people,0
+gopher,rater,,,,animal,0
 grass,THINGS,grass,,plant,,1
-man,THINGS,man,,human,,1
-none,human,,,,,0
+man,THINGS,man,,person,,1
+none,rater,,,,,0
+person,MSCOCO,,person,,people,0
 pet,LAION,,,,animal,0
 tree,THINGS,tree,,plant,,1
-woman,THINGS,woman,,human;female,,1
+woman,THINGS,woman,,person;female,,1
 """
 
 
@@ -444,20 +473,20 @@ def test_category_counts_each_image_once_at_its_best_rank(cat_labels):
     assert images.index("stim_000") == 0
 
 
-def test_category_people_alias(cat_labels):
-    # human (man, woman) + group of people (crowd)
+def test_category_people_and_person(cat_labels):
+    # people holds person (man, woman) and crowd
     assert cat_labels.images_with(category="people") == [
         "stim_002", "stim_001", "stim_004",
     ]
-    assert cat_labels.images_with(category="human") == [
+    assert cat_labels.images_with(category="person") == [
         "stim_001", "stim_004",
     ]
 
 
 @pytest.mark.parametrize("kwargs, expected", [
-    ({"category": "people", "seen_by": "half"}, ["stim_002", "stim_004"]),
+    ({"category": "people", "min_seen_by": "half"}, ["stim_002", "stim_004"]),
     ({"category": "people", "max_rank": 1}, ["stim_002"]),
-    ({"category": "dog", "seen_by": "most"},
+    ({"category": "dog", "min_seen_by": "most"},
      ["stim_000", "stim_003", "stim_005"]),
     ({"category": "animal", "max_rank": 1}, ["stim_000", "stim_004"]),
 ])
@@ -467,7 +496,7 @@ def test_category_with_filters(cat_labels, kwargs, expected):
 
 def test_category_filters_apply_per_label_row(tmp_path):
     # stim_000: dog r1 seen by few, beagle r2 seen by most. With
-    # seen_by="most" only beagle counts, so stim_000 moves to rank 2.
+    # min_seen_by="most" only beagle counts, so stim_000 moves to rank 2.
     _write_labels(tmp_path, HEADER + """\
 stim_000,1,dog,model,seen by few,25,1,0,3,0
 stim_000,2,beagle,model,seen by most,100,4,0,0,0
@@ -476,7 +505,7 @@ stim_001,1,beagle,model,seen by most,100,4,0,0,0
     _write_dictionary(tmp_path)
     labels = Labels(data_dir=tmp_path)
     assert labels.images_with(category="dog") == ["stim_000", "stim_001"]
-    assert labels.images_with(category="dog", seen_by="most") == [
+    assert labels.images_with(category="dog", min_seen_by="most") == [
         "stim_001", "stim_000",
     ]
 
@@ -520,11 +549,11 @@ def test_label_search_does_not_warn_for_plain_labels(cat_labels):
         assert cat_labels.images_with("grass") == ["stim_003"]
 
 
-@pytest.mark.parametrize("word", ["people", "human"])
+@pytest.mark.parametrize("word", ["people", "group of people"])
 def test_label_search_for_a_category_word_points_to_category(
     cat_labels, word,
 ):
-    # "people" and "human" are no labels. ("animal" is a label on no
+    # "people" and "group of people" are no labels. ("animal" is a label on no
     # image: it gives an empty result and warns, see further down.)
     with pytest.raises(KeyError, match=f"use category='{word}'"):
         cat_labels.images_with(word)
@@ -535,6 +564,14 @@ def test_unknown_category_raises_with_close_matches(cat_labels):
         cat_labels.images_with(category="anmal")
     with pytest.raises(KeyError, match=r"Close categories: \['people'"):
         cat_labels.images_with(category="peple")
+
+
+def test_category_human_is_no_category(cat_labels):
+    # The category human of earlier dictionary files is now person.
+    with pytest.raises(KeyError, match=r"No category 'human'\."):
+        cat_labels.images_with(category="human")
+    with pytest.raises(KeyError, match=r"No category 'human'\."):
+        cat_labels.members("human")
 
 
 def test_category_that_is_only_a_label_points_to_label_search(cat_labels):
@@ -565,14 +602,11 @@ def test_category_needs_the_dictionary_but_labels_do_not(search_labels):
         ]
     with pytest.raises(FileNotFoundError, match="download-labels"):
         search_labels.images_with(category="dog")
-    # The alias is known without the file and still asks for it.
-    with pytest.raises(FileNotFoundError, match="download-labels"):
-        search_labels.images_with(category="people")
 
 
 def test_dictionary_not_read_for_per_image_access(cat_labels):
     cat_labels.list("stim_000")
-    cat_labels.get("stim_004", seen_by="most")
+    cat_labels.get("stim_004", min_seen_by="most")
     assert cat_labels._dictionary is None
     cat_labels.images_with(category="dog")
     assert cat_labels._dictionary is not None
@@ -585,16 +619,16 @@ def test_dictionary_table(cat_labels):
     d = cat_labels.dictionary
     assert d is cat_labels.dictionary          # cached
     assert list(d.columns) == [
-        "label", "source", "things_id", "mscoco_id", "things_category",
-        "laion_category", "n_images",
+        "label", "word_source", "things_id", "mscoco_id",
+        "things_category", "laion_category", "n_images",
     ]
-    assert len(d) == 14
+    assert len(d) == 16
     assert d["n_images"].dtype == "Int64"
     # Labels stay text; empty ids and categories are missing.
     assert {"NA", "none"} <= set(d["label"])
     crowd = d.set_index("label").loc["crowd"]
     assert pd.isna(crowd["things_id"]) and pd.isna(crowd["things_category"])
-    assert crowd["laion_category"] == "group of people"
+    assert crowd["laion_category"] == "group of people;people"
     assert d.loc[d["things_id"].notna(), "label"].tolist() == [
         "animal", "beagle", "cat", "dog", "grass", "man", "tree", "woman",
     ]
@@ -602,15 +636,17 @@ def test_dictionary_table(cat_labels):
 
 def test_categories(cat_labels):
     assert cat_labels.categories() == [
-        "animal", "dog", "female", "group of people", "human", "people",
+        "animal", "dog", "female", "group of people", "people", "person",
         "pet", "plant",
     ]
 
 
 @pytest.mark.parametrize("label, expected", [
     ("cat", ["animal", "pet"]),
-    ("woman", ["human", "female"]),
-    ("crowd", ["group of people"]),
+    ("woman", ["person", "female"]),
+    ("crowd", ["group of people", "people"]),
+    ("person", ["people"]),
+    ("family portrait", ["group of people", "person", "people"]),
     ("beagle", ["dog"]),                  # direct only, not "animal"
     ("gopher", ["animal"]),               # in the dictionary, on no image
     ("circle", []),                       # author label, no category
@@ -630,7 +666,9 @@ def test_categories_of_unknown_label(cat_labels):
     ("dog", ["beagle", "dog"]),
     ("animal", ["animal", "beagle", "cat", "dog", "gopher", "pet"]),
     ("pet", ["animal", "beagle", "cat", "dog", "gopher", "pet"]),
-    ("people", ["crowd", "man", "woman"]),
+    ("people", ["crowd", "family portrait", "man", "person", "woman"]),
+    ("person", ["family portrait", "man", "person", "woman"]),
+    ("group of people", ["crowd", "family portrait"]),
     ("female", ["woman"]),
 ])
 def test_members(cat_labels, category, expected):
@@ -661,22 +699,22 @@ def test_members_errors(cat_labels):
 # labels share one THINGS name ("cooker"), a THINGS name is spelled like
 # another label of ours ("arrow" is THINGS for "arrow (weapon)", while
 # the label "arrow" is a sign), MS-COCO renames "bike" to "bicycle".
-WORDLIST_CSV = HEADER + """\
+WORDSOURCE_CSV = HEADER + """\
 stim_000,1,baby walker,model,seen by most,100,4,0,0,0
 stim_000,2,cooker,model,seen by half,50,2,0,2,0
-stim_000,3,crock pot,human,seen by few,25,1,0,3,0
+stim_000,3,crock pot,rater,seen by few,25,1,0,3,0
 stim_000,4,arrow,model,seen by most,75,3,0,1,0
 stim_001,1,arrow (weapon),model,seen by most,100,4,0,0,0
 stim_001,2,bike,model,seen by most,75,3,0,1,0
 stim_002,1,crock pot,model,seen by most,100,4,0,0,0
 stim_002,2,nail art,model,seen by half,50,2,0,2,0
-stim_002,3,selfie,recovered,seen by few,25,1,0,3,0
+stim_002,3,selfie,rater,seen by few,25,1,0,3,0
 stim_003,1,circle,author,,,,,,
 stim_003,2,red,author,,,,,,
 """
 
-WORDLIST_DICTIONARY_CSV = """\
-label,source,things_id,mscoco_id,things_category,laion_category,n_images
+WORDSOURCE_DICTIONARY_CSV = """\
+label,word_source,things_id,mscoco_id,things_category,laion_category,n_images
 arrow,LAION,,,,sign,1
 arrow (weapon),THINGS,arrow,,weapon,,1
 baby walker,THINGS,walker2,,baby equipment,,1
@@ -686,69 +724,69 @@ cooker,THINGS,cooker,,kitchen appliance,,1
 crock pot,LAION,cooker,,,kitchen appliance;brand,2
 nail art,LAION,,,,artwork,1
 red,author,,,,,1
-selfie,human,,,,photo,1
+selfie,rater,,,,photo,1
 """
 
 
 @pytest.fixture
-def wl_labels(tmp_path):
-    _write_labels(tmp_path, WORDLIST_CSV)
-    _write_dictionary(tmp_path, WORDLIST_DICTIONARY_CSV)
+def ws_labels(tmp_path):
+    _write_labels(tmp_path, WORDSOURCE_CSV)
+    _write_dictionary(tmp_path, WORDSOURCE_DICTIONARY_CSV)
     return Labels(data_dir=tmp_path)
 
 
-@pytest.mark.parametrize("image, word_list, expected", [
+@pytest.mark.parametrize("image, word_source, expected", [
     ("stim_000", None, ["baby walker", "cooker", "crock pot", "arrow"]),
     ("stim_000", "THINGS", ["walker2", "cooker"]),   # cooker once
     ("stim_000", "things", ["walker2", "cooker"]),   # any case
     ("stim_000", "LAION", ["crock pot", "arrow"]),
     ("stim_001", "THINGS", ["arrow", "bike"]),
     ("stim_001", "MSCOCO", ["bicycle"]),
-    ("stim_002", "human", ["selfie"]),
+    ("stim_002", "rater", ["selfie"]),
     ("stim_003", "author", ["circle", "red"]),
     ("stim_003", "THINGS", []),
 ])
-def test_list_with_word_list(wl_labels, image, word_list, expected):
-    assert wl_labels.list(image, word_list=word_list) == expected
+def test_list_with_word_source(ws_labels, image, word_source, expected):
+    assert ws_labels.list(image, word_source=word_source) == expected
 
 
-def test_list_word_list_combines_with_filters(wl_labels):
-    assert wl_labels.list("stim_000", word_list="THINGS", seen_by="most") \
-        == ["walker2"]
-    assert wl_labels.list("stim_000", word_list="LAION", max_rank=3) \
+def test_list_word_source_combines_with_filters(ws_labels):
+    assert ws_labels.list("stim_000", word_source="THINGS",
+                          min_seen_by="most") == ["walker2"]
+    assert ws_labels.list("stim_000", word_source="LAION", max_rank=3) \
         == ["crock pot"]
 
 
-def test_get_with_word_list_adds_the_id_column(wl_labels):
-    rows = wl_labels.get("stim_000", word_list="THINGS")
+def test_get_with_word_source_adds_the_id_column(ws_labels):
+    rows = ws_labels.get("stim_000", word_source="THINGS")
     assert rows["label"].tolist() == ["baby walker", "cooker", "crock pot"]
     assert rows["things_id"].tolist() == ["walker2", "cooker", "cooker"]
     assert rows["share"].tolist() == [100, 50, 25]      # ratings kept
-    coco = wl_labels.get("stim_001", word_list="MSCOCO")
+    coco = ws_labels.get("stim_001", word_source="MSCOCO")
     assert coco["mscoco_id"].tolist() == ["bicycle"]
-    laion = wl_labels.get("stim_000", word_list="LAION")
+    laion = ws_labels.get("stim_000", word_source="LAION")
     assert "things_id" not in laion.columns
-    assert list(wl_labels.get("stim_000").columns) == list(
-        wl_labels.metadata.columns
+    assert list(ws_labels.get("stim_000").columns) == list(
+        ws_labels.metadata.columns
     )
 
 
-@pytest.mark.parametrize("label, word_list, expected", [
+@pytest.mark.parametrize("label, word_source, expected", [
     ("walker2", "THINGS", ["stim_000"]),
     ("cooker", "THINGS", ["stim_002", "stim_000"]),    # cooker + crock pot
     ("arrow", None, ["stim_000"]),                     # our label (sign)
     ("arrow", "THINGS", ["stim_001"]),                 # THINGS arrow
     ("bicycle", "MSCOCO", ["stim_001"]),
     ("crock pot", "LAION", ["stim_002", "stim_000"]),
-    ("selfie", "human", ["stim_002"]),
+    ("selfie", "rater", ["stim_002"]),
 ])
 # Plain "arrow" warns that "arrow (weapon)" exists (tested further down).
 @pytest.mark.filterwarnings("ignore:This search uses the label")
-def test_images_with_word_list(wl_labels, label, word_list, expected):
-    assert wl_labels.images_with(label, word_list=word_list) == expected
+def test_images_with_word_source(ws_labels, label, word_source, expected):
+    assert ws_labels.images_with(label, word_source=word_source) == expected
 
 
-@pytest.mark.parametrize("label, word_list, message", [
+@pytest.mark.parametrize("label, word_source, message", [
     ("baby walker", "THINGS", "In THINGS the label 'baby walker' is named "
                               "'walker2'"),
     ("bike", "MSCOCO", "In MSCOCO the label 'bike' is named 'bicycle'"),
@@ -756,48 +794,49 @@ def test_images_with_word_list(wl_labels, label, word_list, expected):
     ("cooker", "LAION", "'cooker' is a label, but not in the LAION"),
     ("walker", "THINGS", r"Close matches: \['walker2'"),   # sense first
 ])
-def test_images_with_word_list_errors(wl_labels, label, word_list, message):
+def test_images_with_word_source_errors(ws_labels, label, word_source,
+                                        message):
     with pytest.raises(KeyError, match=message):
-        wl_labels.images_with(label, word_list=word_list)
+        ws_labels.images_with(label, word_source=word_source)
 
 
-def test_category_search_with_word_list(wl_labels):
-    assert wl_labels.images_with(
-        category="kitchen appliance", word_list="LAION",
+def test_category_search_with_word_source(ws_labels):
+    assert ws_labels.images_with(
+        category="kitchen appliance", word_source="LAION",
     ) == ["stim_002", "stim_000"]
-    assert wl_labels.images_with(
-        category="kitchen appliance", word_list="MSCOCO",
+    assert ws_labels.images_with(
+        category="kitchen appliance", word_source="MSCOCO",
     ) == []
-    assert wl_labels.images_with(category="weapon", word_list="THINGS") \
+    assert ws_labels.images_with(category="weapon", word_source="THINGS") \
         == ["stim_001"]
 
 
-@pytest.mark.parametrize("category, word_list, expected", [
+@pytest.mark.parametrize("category, word_source, expected", [
     ("kitchen appliance", None, ["cooker", "crock pot"]),
     ("kitchen appliance", "THINGS", ["cooker"]),       # both are "cooker"
     ("kitchen appliance", "LAION", ["crock pot"]),
     ("vehicle", "MSCOCO", ["bicycle"]),
     ("sign", "THINGS", []),
 ])
-def test_members_with_word_list(wl_labels, category, word_list, expected):
-    assert wl_labels.members(category, word_list=word_list) == expected
+def test_members_with_word_source(ws_labels, category, word_source, expected):
+    assert ws_labels.members(category, word_source=word_source) == expected
 
 
 @pytest.mark.parametrize("bad, error", [
     ("COCO", ValueError), ("", ValueError), (3, TypeError),
 ])
-def test_invalid_word_list(wl_labels, bad, error):
-    with pytest.raises(error, match="word_list must be"):
-        wl_labels.list("stim_000", word_list=bad)
-    with pytest.raises(error, match="word_list must be"):
-        wl_labels.images_with("cooker", word_list=bad)
+def test_invalid_word_source(ws_labels, bad, error):
+    with pytest.raises(error, match="word_source must be"):
+        ws_labels.list("stim_000", word_source=bad)
+    with pytest.raises(error, match="word_source must be"):
+        ws_labels.images_with("cooker", word_source=bad)
 
 
-def test_word_list_needs_the_dictionary(search_labels):
+def test_word_source_needs_the_dictionary(search_labels):
     with pytest.raises(FileNotFoundError, match="download-labels"):
-        search_labels.list("stim_001", word_list="THINGS")
+        search_labels.list("stim_001", word_source="THINGS")
     with pytest.raises(FileNotFoundError, match="download-labels"):
-        search_labels.images_with("dog", word_list="THINGS")
+        search_labels.images_with("dog", word_source="THINGS")
 
 
 def test_helpers_need_the_dictionary_file(search_labels):
@@ -815,7 +854,7 @@ def test_helpers_need_the_dictionary_file(search_labels):
 # ── find: how is a label spelled? ─────────────────────────────
 
 
-@pytest.mark.parametrize("text, word_list, expected", [
+@pytest.mark.parametrize("text, word_source, expected", [
     ("arrow", None, ["arrow", "arrow (weapon)"]),
     ("ARROW", None, ["arrow", "arrow (weapon)"]),      # case ignored
     ("(weapon)", None, ["arrow (weapon)"]),
@@ -830,15 +869,15 @@ def test_helpers_need_the_dictionary_file(search_labels):
     ("bi", "MSCOCO", ["bicycle"]),
     ("e", "author", ["circle", "red"]),
 ])
-def test_find(wl_labels, text, word_list, expected):
-    assert wl_labels.find(text, word_list=word_list,
+def test_find(ws_labels, text, word_source, expected):
+    assert ws_labels.find(text, word_source=word_source,
                           abstract="include") == expected
 
 
 def test_find_only_labels_that_images_carry(cat_labels):
     assert "gopher" in set(cat_labels.dictionary["label"])
     assert cat_labels.find("goph") == []
-    assert cat_labels.find("goph", word_list="human") == []
+    assert cat_labels.find("goph", word_source="rater") == []
 
 
 def test_find_errors(search_labels):
@@ -850,12 +889,12 @@ def test_find_errors(search_labels):
         search_labels.find("")
     assert search_labels.find("do") == ["dog"]        # no dictionary needed
     with pytest.raises(FileNotFoundError, match="download-labels"):
-        search_labels.find("do", word_list="THINGS")
+        search_labels.find("do", word_source="THINGS")
 
 
-def test_find_invalid_word_list(wl_labels):
-    with pytest.raises(ValueError, match="word_list"):
-        wl_labels.find("dog", word_list="WordNet")
+def test_find_invalid_word_source(ws_labels):
+    with pytest.raises(ValueError, match="word_source"):
+        ws_labels.find("dog", word_source="WordNet")
 
 
 # ── Stimuli hub ───────────────────────────────────────────────
@@ -944,7 +983,7 @@ def test_sub_labels_list_and_for_image(labeled_subject):
     sub = labeled_subject
     assert sub.metadata.iloc[1]["image_name"] == "stim_001"
     assert sub.labels.list(1) == ["dog", "ball"]
-    assert sub.labels.list(1, seen_by="most") == ["dog"]
+    assert sub.labels.list(1, min_seen_by="most") == ["dog"]
     rows = sub.labels.for_image(1)
     assert rows["label"].tolist() == ["dog", "ball"]
     assert set(rows["image_name"]) == {"stim_001"}
@@ -962,9 +1001,9 @@ def test_trial_mask_has_one_entry_per_beta_row(labeled_subject):
 @pytest.mark.parametrize("kwargs, images", [
     ({}, {"stim_000", "stim_001", "stim_002", "stim_003", "stim_004",
           "stim_005"}),
-    ({"seen_by": "most"}, {"stim_001", "stim_004", "stim_005"}),
+    ({"min_seen_by": "most"}, {"stim_001", "stim_004", "stim_005"}),
     ({"max_rank": 1}, {"stim_001", "stim_003"}),
-    ({"seen_by": "most", "max_rank": 1}, {"stim_001"}),
+    ({"min_seen_by": "most", "max_rank": 1}, {"stim_001"}),
 ])
 def test_trial_mask_matches_hand_built_mask(labeled_subject, kwargs, images):
     sub = labeled_subject
@@ -978,7 +1017,7 @@ def test_trial_mask_selects_the_matching_betas(labeled_subject):
     sub = labeled_subject
     ses = sub.get_sessions()[0]
     betas = sub.get_betas(ses)
-    mask = sub.labels.trial_mask("dog", session=ses, seen_by="most",
+    mask = sub.labels.trial_mask("dog", session=ses, min_seen_by="most",
                                  abstract="include")
     dog_betas = betas[mask]
     assert dog_betas.shape == (3 * N_REPS_PER_STIMULUS, betas.shape[1])
@@ -989,10 +1028,10 @@ def test_trial_mask_selects_the_matching_betas(labeled_subject):
 
 def test_trial_mask_without_session_covers_all_trials(labeled_subject):
     sub = labeled_subject
-    full = sub.labels.trial_mask("dog", seen_by="most")
+    full = sub.labels.trial_mask("dog", min_seen_by="most")
     assert full.shape == (len(sub.metadata),)
     per_session = np.concatenate([
-        sub.labels.trial_mask("dog", session=s, seen_by="most")
+        sub.labels.trial_mask("dog", session=s, min_seen_by="most")
         for s in sub.get_sessions()
     ])
     np.testing.assert_array_equal(full, per_session)
@@ -1019,8 +1058,8 @@ def test_trial_mask_errors(labeled_subject):
         sub.labels.trial_mask("dog", session="ses-99")
     with pytest.raises(KeyError, match="Close matches"):
         sub.labels.trial_mask("dgo", session=sub.get_sessions()[0])
-    with pytest.raises(ValueError, match="seen_by must be"):
-        sub.labels.trial_mask("dog", seen_by="all")
+    with pytest.raises(ValueError, match="min_seen_by must be"):
+        sub.labels.trial_mask("dog", min_seen_by="all")
 
 
 @pytest.fixture
@@ -1038,7 +1077,7 @@ def category_subject(synthetic_data_dir, monkeypatch):
 
 @pytest.mark.parametrize("kwargs, images", [
     ({"category": "people"}, {"stim_001", "stim_002", "stim_004"}),
-    ({"category": "people", "seen_by": "half"}, {"stim_002", "stim_004"}),
+    ({"category": "people", "min_seen_by": "half"}, {"stim_002", "stim_004"}),
     ({"category": "dog"}, {"stim_000", "stim_002", "stim_003", "stim_005"}),
     ({"label": "dog"}, {"stim_000", "stim_005"}),
 ])
@@ -1062,25 +1101,25 @@ def test_trial_mask_category_errors(category_subject):
         sub.labels.trial_mask("people")
 
 
-def test_sub_labels_with_word_list(synthetic_data_dir, monkeypatch):
-    _write_labels(synthetic_data_dir, WORDLIST_CSV)
-    _write_dictionary(synthetic_data_dir, WORDLIST_DICTIONARY_CSV)
-    config_home = synthetic_data_dir / ".." / "wordlist_cfg"
+def test_sub_labels_with_word_source(synthetic_data_dir, monkeypatch):
+    _write_labels(synthetic_data_dir, WORDSOURCE_CSV)
+    _write_dictionary(synthetic_data_dir, WORDSOURCE_DICTIONARY_CSV)
+    config_home = synthetic_data_dir / ".." / "wordsource_cfg"
     config_home.mkdir(exist_ok=True)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
     from laion_fmri.config import dataset_initialize
     dataset_initialize(str(synthetic_data_dir))
     sub = load_subject("sub-01")
     assert sub.metadata.iloc[0]["image_name"] == "stim_000"
-    assert sub.labels.list(0, word_list="THINGS") == ["walker2", "cooker"]
-    rows = sub.labels.for_image(0, word_list="THINGS")
+    assert sub.labels.list(0, word_source="THINGS") == ["walker2", "cooker"]
+    rows = sub.labels.for_image(0, word_source="THINGS")
     assert rows["things_id"].tolist() == ["walker2", "cooker", "cooker"]
     ses = sub.get_sessions()[0]
-    mask = sub.labels.trial_mask("cooker", session=ses, word_list="THINGS")
+    mask = sub.labels.trial_mask("cooker", session=ses, word_source="THINGS")
     np.testing.assert_array_equal(
         mask, _expected_session_mask({"stim_000", "stim_002"}),
     )
-    mask = sub.labels.trial_mask("arrow", session=ses, word_list="THINGS")
+    mask = sub.labels.trial_mask("arrow", session=ses, word_source="THINGS")
     np.testing.assert_array_equal(mask, _expected_session_mask({"stim_001"}))
 
 
@@ -1198,11 +1237,11 @@ def test_sub_labels_give_the_same_result_in_every_setup(
         np.tile(expected, len(sessions)),
     )
     np.testing.assert_array_equal(
-        sub.labels.trial_mask("cat", session=sessions[1], seen_by="most"),
+        sub.labels.trial_mask("cat", session=sessions[1], min_seen_by="most"),
         _expected_session_mask({"stim_004"}),
     )
     nothing = sub.labels.trial_mask("man", session=sessions[0],
-                                    seen_by="most")
+                                    min_seen_by="most")
     assert nothing.dtype == bool and nothing.shape == (N_SESSION_TRIALS,)
     assert not nothing.any()
     assert sub.labels.list(1) == ["tree", "man"]
@@ -1230,8 +1269,8 @@ def test_sub_labels_match_the_trial_table(
             _ = sub.metadata
         return
     meta = sub.metadata
-    labelled = meta["image_name"].isin(sub.labels._labels().images())
-    for i in np.flatnonzero(labelled.to_numpy()):
+    labeled = meta["image_name"].isin(sub.labels._labels().images())
+    for i in np.flatnonzero(labeled.to_numpy()):
         assert sub.labels.list(i) == sub.labels._labels().list(
             meta["image_name"].iloc[i]
         )
@@ -1445,7 +1484,7 @@ def test_dictionary_label_on_no_image_gives_an_empty_result(cat_labels):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         assert cat_labels.images_with("gopher") == []
-        assert cat_labels.images_with("gopher", seen_by="most") == []
+        assert cat_labels.images_with("gopher", min_seen_by="most") == []
     # A loop over members() no longer stops at gopher.
     for label in cat_labels.members("animal"):
         with warnings.catch_warnings():
@@ -1480,7 +1519,7 @@ stim_002,1,star (sky),model,seen by most,100,4,0,0,0
 """
 
 SIBLING_DICTIONARY_CSV = """\
-label,source,things_id,mscoco_id,things_category,laion_category,n_images
+label,word_source,things_id,mscoco_id,things_category,laion_category,n_images
 kiwi (fruit),THINGS,kiwi,,fruit,,1
 orange,author,,,,,1
 orange (fruit),THINGS;MSCOCO,orange,orange,fruit,,1
@@ -1515,7 +1554,7 @@ def test_spelled_out_labels_and_other_searches_do_not_warn(sibling_labels):
         assert sibling_labels.images_with(category="fruit") == ["stim_001"]
         # THINGS mode: "orange" is the THINGS name of "orange (fruit)".
         assert sibling_labels.images_with(
-            "orange", word_list="THINGS",
+            "orange", word_source="THINGS",
         ) == ["stim_001"]
 
 
@@ -1572,7 +1611,7 @@ SUBSET_CSV = HEADER + f"""\
 """
 
 SUBSET_DICTIONARY_CSV = """\
-label,source,things_id,mscoco_id,things_category,laion_category,n_images
+label,word_source,things_id,mscoco_id,things_category,laion_category,n_images
 cat,THINGS,cat,,animal,,3
 circle,LAION,,,,shape,1
 dog,THINGS,dog,,animal,,7
@@ -1662,7 +1701,7 @@ def test_empty_only_because_of_the_default_warns(subset_labels):
         assert lab.images_with("red", abstract="only") == [ABS_F]
         # empty for another reason: no warning
         assert lab.images_with("cat", dataset="OOD") == []
-        assert lab.images_with("dog", seen_by="most",
+        assert lab.images_with("dog", min_seen_by="most",
                                abstract="only") == [ABS_E]
 
 
@@ -1692,7 +1731,7 @@ def test_subset_filter_errors(subset_labels):
     with pytest.raises(ValueError, match="abstract must be one of"):
         lab.find("dog", abstract=False)
     with pytest.raises(TypeError, match="label or category"):
-        lab.images_with(seen_by="most")
+        lab.images_with(min_seen_by="most")
     with pytest.raises(TypeError, match="not both"):
         lab.images_with("dog", category="animal")
 
@@ -1710,9 +1749,9 @@ def test_label_search_counts_match_dictionary_n_images(subset_labels):
     # Built from the CSV text, not through the loader.
     carried, abstract = {}, set()
     for line in SUBSET_CSV.splitlines()[1:]:
-        image, _, label, source = line.split(",")[:4]
+        image, _, label, labeled_by = line.split(",")[:4]
         carried.setdefault(label, set()).add(image)
-        if source == "author":
+        if labeled_by == "author":
             abstract.add(image)
     lab = subset_labels
     counts = lab.dictionary.set_index("label")["n_images"]
@@ -1831,19 +1870,19 @@ def test_filters_are_checked_before_the_label_lookup(cat_labels):
         warnings.simplefilter("error")
         with pytest.raises(ValueError, match="max_rank"):
             cat_labels.images_with("dog", max_rank=0)
-        with pytest.raises(ValueError, match="seen_by must be"):
-            cat_labels.images_with("dgo", seen_by="bogus")
-        with pytest.raises(ValueError, match="word_list must be"):
-            cat_labels.images_with("dgo", word_list="COCO")
-        with pytest.raises(ValueError, match="seen_by must be"):
-            cat_labels.list("stim_999", seen_by="bogus")
+        with pytest.raises(ValueError, match="min_seen_by must be"):
+            cat_labels.images_with("dgo", min_seen_by="bogus")
+        with pytest.raises(ValueError, match="word_source must be"):
+            cat_labels.images_with("dgo", word_source="COCO")
+        with pytest.raises(ValueError, match="min_seen_by must be"):
+            cat_labels.list("stim_999", min_seen_by="bogus")
         with pytest.raises(ValueError, match="max_rank"):
             cat_labels.get("stim_999", max_rank=0)
 
 
 def test_filters_are_checked_before_the_dictionary_is_needed(search_labels):
-    with pytest.raises(ValueError, match="seen_by must be"):
-        search_labels.list("stim_001", seen_by="all", word_list="THINGS")
+    with pytest.raises(ValueError, match="min_seen_by must be"):
+        search_labels.list("stim_001", min_seen_by="all", word_source="THINGS")
 
 
 def test_trial_mask_checks_filters_before_reading_files(
@@ -1851,12 +1890,12 @@ def test_trial_mask_checks_filters_before_reading_files(
 ):
     sub = _setup_subject(synthetic_data_dir, "tsv_only", monkeypatch,
                          with_labels=False)
-    with pytest.raises(ValueError, match="seen_by must be"):
-        sub.labels.trial_mask("dog", seen_by="all")
+    with pytest.raises(ValueError, match="min_seen_by must be"):
+        sub.labels.trial_mask("dog", min_seen_by="all")
     with pytest.raises(ValueError, match="max_rank"):
         sub.labels.trial_mask("dog", session="ses-01", max_rank=0)
-    with pytest.raises(ValueError, match="word_list must be"):
-        sub.labels.trial_mask("dog", session=["ses-01"], word_list="COCO")
+    with pytest.raises(ValueError, match="word_source must be"):
+        sub.labels.trial_mask("dog", session=["ses-01"], word_source="COCO")
 
 
 def _drop_column(text, column):
@@ -1870,7 +1909,7 @@ def _drop_column(text, column):
     )
 
 
-@pytest.mark.parametrize("column", ["source", "category"])
+@pytest.mark.parametrize("column", ["labeled_by", "seen_by"])
 def test_labels_file_without_a_used_column_raises(tmp_path, column):
     _write_labels(tmp_path, _drop_column(LABELS_CSV, column))
     with pytest.raises(ValueError, match=rf"lacks the column\(s\) "
@@ -1878,18 +1917,31 @@ def test_labels_file_without_a_used_column_raises(tmp_path, column):
         _ = Labels(data_dir=tmp_path).metadata
 
 
-def test_dictionary_without_source_raises(tmp_path):
+def test_dictionary_without_word_source_raises(tmp_path):
     _write_labels(tmp_path, CATEGORY_CSV)
-    _write_dictionary(tmp_path, _drop_column(DICTIONARY_CSV, "source"))
+    _write_dictionary(tmp_path, _drop_column(DICTIONARY_CSV, "word_source"))
     with pytest.raises(ValueError, match=r"lacks the column\(s\) "
-                                         r"\['source'\]"):
+                                         r"\['word_source'\]"):
         _ = Labels(data_dir=tmp_path).dictionary
+
+
+def test_old_dictionary_gives_the_plain_missing_column_error(tmp_path):
+    # The dictionary header before the column renames.
+    old = DICTIONARY_CSV.replace("label,word_source,", "label,source,", 1)
+    _write_labels(tmp_path, CATEGORY_CSV)
+    _write_dictionary(tmp_path, old)
+    labels = Labels(data_dir=tmp_path)
+    message = re.escape("lacks the column(s) ['word_source']")
+    with pytest.raises(ValueError, match=message):
+        _ = labels.dictionary
+    with pytest.raises(ValueError, match=message):
+        labels.images_with(category="people")
 
 
 def test_empty_n_images_cell_does_not_break_category_search(tmp_path):
     _write_labels(tmp_path, CATEGORY_CSV)
     _write_dictionary(tmp_path, DICTIONARY_CSV.replace(
-        "gopher,human,,,,animal,0", "gopher,human,,,,animal,"))
+        "gopher,rater,,,,animal,0", "gopher,rater,,,,animal,"))
     labels = Labels(data_dir=tmp_path)
     counts = labels.dictionary.set_index("label")["n_images"]
     assert pd.isna(counts["gopher"]) and counts["dog"] == 2
@@ -1897,21 +1949,21 @@ def test_empty_n_images_cell_does_not_break_category_search(tmp_path):
         "stim_000", "stim_004", "stim_003", "stim_002"]
 
 
-@pytest.mark.parametrize("name, word_list, owners", [
+@pytest.mark.parametrize("name, word_source, owners", [
     ("walker2", "THINGS", ["baby walker"]),
     ("bicycle", "MSCOCO", ["bike"]),
 ])
-def test_unknown_label_that_is_a_word_list_name_gets_a_hint(
-    wl_labels, name, word_list, owners,
+def test_unknown_label_that_is_a_word_source_name_gets_a_hint(
+    ws_labels, name, word_source, owners,
 ):
-    hint = re.escape(f"'{name}' is the {word_list} name of the label(s) "
-                     f"{owners!r}: search with word_list='{word_list}'")
+    hint = re.escape(f"'{name}' is the {word_source} name of the label(s) "
+                     f"{owners!r}: search with word_source='{word_source}'")
     with pytest.raises(KeyError, match=hint):
-        wl_labels.images_with(name)
-    assert wl_labels.images_with(name, word_list=word_list)
+        ws_labels.images_with(name)
+    assert ws_labels.images_with(name, word_source=word_source)
 
 
-def test_word_list_name_hint_needs_no_dictionary(search_labels):
+def test_word_source_name_hint_needs_no_dictionary(search_labels):
     with pytest.raises(KeyError) as info:
         search_labels.images_with("walker2")
     assert "No image carries the label 'walker2'" in str(info.value)
@@ -1933,7 +1985,7 @@ def test_released_label_files_fit_the_loader(tmp_path, monkeypatch):
     from laion_fmri import download as download_module
     from laion_fmri.labels import (
         _AUTHOR_SHAPE_WORDS, _IMAGE_NAME, CATEGORY_EXCLUSIONS, DATASETS,
-        SEEN_BY_LEVELS, WORD_LISTS,
+        SEEN_BY_LEVELS, WORD_SOURCES,
     )
 
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
@@ -1956,7 +2008,7 @@ def test_released_label_files_fit_the_loader(tmp_path, monkeypatch):
     assert len(abstract) == 113
     assert all(_IMAGE_NAME.match(name).groups() == ("shared", "OOD")
                for name in abstract)
-    author = meta[meta["source"] == "author"]
+    author = meta[meta["labeled_by"] == "author"]
     assert set(author["image_name"]) == set(abstract)
     assert _AUTHOR_SHAPE_WORDS <= set(author["label"])
 
@@ -1968,13 +2020,12 @@ def test_released_label_files_fit_the_loader(tmp_path, monkeypatch):
         assert names.get(match.group(2), match.group(2)) in DATASETS
 
     # Known column values.
-    assert set(meta["source"]) <= {
-        "model", "human", "recovered", "filler", "author"}
-    assert set(meta["category"].dropna()) <= set(SEEN_BY_LEVELS)
-    assert meta.loc[meta["category"].isna(), "source"].eq("author").all()
-    sources = {part for value in dictionary["source"]
-               for part in value.split(";")}
-    assert sources <= set(WORD_LISTS)
+    assert set(meta["labeled_by"]) <= {"model", "rater", "author"}
+    assert set(meta["seen_by"].dropna()) <= set(SEEN_BY_LEVELS)
+    assert meta.loc[meta["seen_by"].isna(), "labeled_by"].eq("author").all()
+    word_sources = {part for value in dictionary["word_source"]
+                    for part in value.split(";")}
+    assert word_sources <= set(WORD_SOURCES)
     assert set(meta["label"]) <= known_labels
 
     # n_images == what a label search finds (abstract images included).

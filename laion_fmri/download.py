@@ -599,7 +599,7 @@ def download_labels(data_dir=None):
     * ``task-images_desc-labels.csv``: one row per image x label, with
       the rank and the rating of each label
     * ``task-images_desc-labeldictionary.csv``: one row per label, with
-      its word lists, THINGS and MS-COCO ids and categories
+      its word sources, THINGS and MS-COCO ids and categories
     * the ``.json`` sidecar of each CSV, which describes its columns
 
     These are dataset-wide public files (one set for all subjects): no

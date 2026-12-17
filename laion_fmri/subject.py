@@ -1821,7 +1821,7 @@ class _SubjectLabels:
     """``sub.labels`` namespace: per-trial image labels.
 
     Trial indices are global (rows of :attr:`Subject.metadata`). The
-    ``seen_by``, ``max_rank`` and ``word_list`` filters work as in
+    ``min_seen_by``, ``max_rank`` and ``word_source`` filters work as in
     :meth:`laion_fmri.labels.Labels.get`.
 
     Note that the events files have a column named ``label`` that holds
@@ -1900,25 +1900,27 @@ class _SubjectLabels:
                 self._reader = reader
         return self._reader
 
-    def list(self, trial_idx, *, seen_by=None, max_rank=None,
-             word_list=None):
+    def list(self, trial_idx, *, min_seen_by=None, max_rank=None,
+             word_source=None):
         """Labels of the image shown on ``trial_idx``, rank 1 first."""
         name = self._trial_images()[int(trial_idx)]
         return self._labels().list(
-            name, seen_by=seen_by, max_rank=max_rank, word_list=word_list,
+            name, min_seen_by=min_seen_by, max_rank=max_rank,
+            word_source=word_source,
         )
 
-    def for_image(self, trial_idx, *, seen_by=None, max_rank=None,
-                  word_list=None):
+    def for_image(self, trial_idx, *, min_seen_by=None, max_rank=None,
+                  word_source=None):
         """Label rows (with ratings) of the image shown on ``trial_idx``."""
         name = self._trial_images()[int(trial_idx)]
         return self._labels().get(
-            name, seen_by=seen_by, max_rank=max_rank, word_list=word_list,
+            name, min_seen_by=min_seen_by, max_rank=max_rank,
+            word_source=word_source,
         )
 
     def trial_mask(self, label=None, *, category=None, session=None,
                    stimuli=None, dataset=None, abstract="exclude",
-                   seen_by=None, max_rank=None, word_list=None):
+                   min_seen_by=None, max_rank=None, word_source=None):
         """Boolean mask of the trials whose image carries a label.
 
         Give ``label`` or ``category`` (not both), as in
@@ -1950,9 +1952,8 @@ class _SubjectLabels:
             One label, matched exactly; see
             :meth:`laion_fmri.labels.Labels.images_with`.
         category : str, optional
-            A category such as ``"dog"`` or ``"food"``, or the alias
-            ``"people"``: matches the category word and every label
-            under it.
+            A category such as ``"dog"``, ``"food"`` or ``"people"``:
+            matches the category word and every label under it.
         session : str or list of str, optional
             Session ID such as ``"ses-01"``, or a list of them.
         stimuli : {"shared", "unique"}, optional
@@ -1966,14 +1967,16 @@ class _SubjectLabels:
         abstract : {"exclude", "only", "include"}, default "exclude"
             Leave the abstract images' trials unmarked, mark only them,
             or mark every matching trial.
-        seen_by : {"most", "half", "few", "none"}, optional
+        min_seen_by : {"most", "half", "few", "none"}, optional
             Count a trial only if ``label`` is rated at least this
             surely on its image. Author labels always count.
         max_rank : int, optional
-            Count a trial only if ``label`` has ``label_idx <=
+            Count a trial only if ``label`` has ``label_rank <=
             max_rank`` on its image.
-        word_list : {"THINGS", "MSCOCO", "LAION", "human", "author"}, optional
-            Match only labels of this word list; with ``"THINGS"`` or
+        word_source : str, optional
+            One of ``"THINGS"``, ``"MSCOCO"``, ``"LAION"``, ``"rater"`` or
+            ``"author"`` (:data:`laion_fmri.labels.WORD_SOURCES`). Match
+            only labels of this word source; with ``"THINGS"`` or
             ``"MSCOCO"``, ``label`` is a THINGS or MS-COCO name. See
             :meth:`laion_fmri.labels.Labels.images_with`.
 
@@ -1989,8 +1992,8 @@ class _SubjectLabels:
             category.
         TypeError
             If both ``label`` and ``category`` are given, the one given
-            is not a string, or ``seen_by``, ``max_rank`` or
-            ``word_list`` is given without either.
+            is not a string, or ``min_seen_by``, ``max_rank`` or
+            ``word_source`` is given without either.
         ValueError
             If a session is not a session of this subject, ``stimuli``
             is not ``"shared"`` or ``"unique"``, or a filter value is
@@ -2005,7 +2008,7 @@ class _SubjectLabels:
         --------
         >>> betas = sub.get_betas("ses-01")
         >>> mask = sub.labels.trial_mask("dog", session="ses-01",
-        ...                              seen_by="most")
+        ...                              min_seen_by="most")
         >>> dog_betas = betas[mask]
         >>> shared = sub.get_betas("ses-01", stimuli="shared")
         >>> people = sub.labels.trial_mask(category="people",
@@ -2023,10 +2026,10 @@ class _SubjectLabels:
             if ses is not None:
                 self._check_session(ses)
         _check_subset(stimuli, dataset, abstract)
-        _check_filters(seen_by, max_rank, word_list)
+        _check_filters(min_seen_by, max_rank, word_source)
         # stimuli= cuts the mask below; dataset= and abstract= pick images
         images = set(self._labels()._find_images(
-            label, category, seen_by, max_rank, word_list,
+            label, category, min_seen_by, max_rank, word_source,
             caller="trial_mask", dataset=dataset, abstract=abstract,
         ))
         if several:
