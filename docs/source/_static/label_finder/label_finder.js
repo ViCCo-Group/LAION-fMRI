@@ -4,7 +4,7 @@
  * the first rating study. Two panes: labels that match the typed text by
  * spelling (prefix, word start, part of a word, small typos) and labels
  * related in meaning to the best spelling match (precomputed neighbors).
- * Clicking a label shows its categories, word lists, number of images and
+ * Clicking a label shows its categories, word sources, number of images and
  * the line of code that finds its images.
  *
  * The data (label_finder_data.js) is loaded on first use.
@@ -270,7 +270,7 @@
             add("Categories", (DATA.labels[x][3] || []).map(function (c) {
                 return DATA.categories[c];
             }).join(", ") || "none");
-            add("Word lists", (DATA.labels[x][4] || []).map(function (s) {
+            add("Word sources", (DATA.labels[x][4] || []).map(function (s) {
                 return DATA.sources[s];
             }).join(", "));
             add("Images", String(row[1]));

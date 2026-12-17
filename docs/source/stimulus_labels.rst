@@ -15,7 +15,7 @@ Label finder
 
 Type a word to search the label dictionary. The left list shows labels
 that match its spelling, the right list labels with a related meaning.
-Click a label to see its categories, word lists and number of images, and
+Click a label to see its categories, word sources and number of images, and
 the line of code that finds its images (see `Find images`_).
 
 .. raw:: html
@@ -51,9 +51,9 @@ human raters saw each image with the first 5 labels in random order, and
 added what they thought was still missing to describe the full image
 content. The second was a captcha task where raters clicked the images
 that showed a designated label. Every image and label pair was shown to 4
-raters. The share of raters who clicked gives each label its level (seen
-by most, half, few, or none) and its rank. :doc:`metadata_acquisition`
-describes each step.
+raters. The share of raters who clicked tells how many raters saw each
+label (seen by most, half, few, or none) and sets its rank.
+:doc:`metadata_acquisition` describes each step.
 
 Files
 =====
@@ -79,16 +79,16 @@ cemetery image:
 
 .. code-block:: text
 
-   image_name,label_idx,label,source,category,share,clicks_good,clicks_bad,noclicks_good,noclicks_bad
+   image_name,label_rank,label,labeled_by,seen_by,share,clicks_good,clicks_bad,noclicks_good,noclicks_bad
    shared_12rep_LAION_cluster_1006_i0.jpg,1,gravestone,model,seen by most,100,2,2,0,0
    shared_12rep_LAION_cluster_1006_i0.jpg,2,cemetery,model,seen by most,100,2,2,0,0
    shared_12rep_LAION_cluster_1006_i0.jpg,3,grass,model,seen by most,100,4,0,0,0
    shared_12rep_LAION_cluster_1006_i0.jpg,4,tree,model,seen by most,100,3,1,0,0
-   shared_12rep_LAION_cluster_1006_i0.jpg,5,number,human,seen by most,100,2,0,0,0
-   shared_12rep_LAION_cluster_1006_i0.jpg,6,text,human,seen by most,75,2,1,1,0
+   shared_12rep_LAION_cluster_1006_i0.jpg,5,number,rater,seen by most,100,2,0,0,0
+   shared_12rep_LAION_cluster_1006_i0.jpg,6,text,rater,seen by most,75,2,1,1,0
    shared_12rep_LAION_cluster_1006_i0.jpg,7,inscription,model,seen by half,50,2,0,1,1
-   shared_12rep_LAION_cluster_1006_i0.jpg,8,tree trunk,filler,seen by half,50,1,1,0,2
-   shared_12rep_LAION_cluster_1006_i0.jpg,9,stone wall,human,seen by none,0,0,0,3,1
+   shared_12rep_LAION_cluster_1006_i0.jpg,8,tree trunk,model,seen by half,50,1,1,0,2
+   shared_12rep_LAION_cluster_1006_i0.jpg,9,stone wall,rater,seen by none,0,0,0,3,1
 
 .. list-table::
    :header-rows: 1
@@ -100,19 +100,20 @@ cemetery image:
      - Stimulus file name, as in ``task-images_metadata.csv``. The rows
        follow the order of that file, and the labels of an image are in
        consecutive rows.
-   * - ``label_idx``
+   * - ``label_rank``
      - Rank of the label within the image, ``1`` is the first label.
    * - ``label``
      - The label, as listed in the dictionary.
-   * - ``source``
-     - How the label came to the image, from the first rating study,
-       i.e. ``model`` (one of the 5 model labels shown), ``human`` (added by a
-       rater), ``recovered`` (typed by a rater without being confirmed,
-       or decided by the authors from raters' entries), ``filler`` (a
-       lower ranked model label, shown in place of a label taken out for
-       a check). ``author`` marks the abstract labels, the labels of
-       the abstract images.
-   * - ``category``
+   * - ``labeled_by``
+     - Who labeled the image with this label, as of the first rating
+       study. ``model`` means this is a label the model chose, either one
+       of the model's first 5 labels or a lower ranked model label shown
+       in place of a label taken out for a check. ``rater`` means this is a
+       label that a rater added. It includes exact dictionary labels that
+       a rater typed into the search box without selecting them, and
+       labels that the authors matched to words raters typed. ``author``
+       marks the abstract labels, the labels of the abstract images.
+   * - ``seen_by``
      - How many raters saw the label in the second rating study:
        ``seen by most`` (75% or more clicked it), ``seen by half`` (50
        to 74%), ``seen by few`` (above 0 and below 50%), ``seen by
@@ -122,10 +123,10 @@ cemetery image:
        abstract labels.
    * - ``clicks_good``, ``clicks_bad``, ``noclicks_good``,
        ``noclicks_bad``
-     - The answers behind the share: raters who clicked or did not click
-       the image, split by their quality class (good or bad) in the
-       second rating study. Answers of raters classed as cheating are
-       left out. Empty for abstract labels.
+     - The responses underlying the share, as numbers of raters who
+       clicked or did not click the image, split by their quality class
+       (good or bad) in the second rating study. Answers of raters
+       classed as cheating are left out. Empty for abstract labels.
 
 Label dictionary
 ----------------
@@ -135,12 +136,12 @@ alphabetical order. To showcase five of its 2,986 rows:
 
 .. code-block:: text
 
-   label,source,things_id,mscoco_id,things_category,laion_category,n_images
+   label,word_source,things_id,mscoco_id,things_category,laion_category,n_images
    baby walker,THINGS,walker2,,baby equipment;baby toy,,6
    cemetery,LAION,,,,human-made landscape;location,21
    chihuahua (dog),THINGS,chihuahua,,dog,,13
    dog,THINGS;MSCOCO,dog,dog,animal;pet;domestic animal,,428
-   person,MSCOCO,,person,,human,2269
+   person,MSCOCO,,person,,people,2269
 
 .. list-table::
    :header-rows: 1
@@ -150,12 +151,11 @@ alphabetical order. To showcase five of its 2,986 rows:
      - Meaning
    * - ``label``
      - The label, as written in the labels file.
-   * - ``source``
-     - The word list the label comes from: ``THINGS``, ``LAION`` (taken
-       from the captions), ``MSCOCO``, ``human`` (typed by raters in the
-       first rating study) or ``author`` (added for the abstract
-       images). A label in two lists names
-       both, separated by ``;``.
+   * - ``word_source``
+     - Where the label word comes from, one of ``THINGS``, ``LAION``
+       (taken from the captions), ``MSCOCO``, ``rater`` (typed by raters in
+       the first rating study) and ``author`` (added for the abstract
+       images). A label from two sources names both, separated by ``;``.
    * - ``things_id``
      - The THINGS concept of the label. It can differ from the label,
        for example ``walker2`` for ``baby walker``. Empty when the label
@@ -203,7 +203,7 @@ Labels of one image
 
 :meth:`~laion_fmri.Labels.list` returns the labels of an image in rank
 order, and :meth:`~laion_fmri.Labels.get` returns its rows of the labels
-file as a table. Two filters narrow the labels down: ``seen_by`` keeps
+file as a table. Two filters narrow the labels down: ``min_seen_by`` keeps
 the labels that at least that many raters saw (``"most"``, ``"half"``,
 ``"few"`` or ``"none"``), and ``max_rank`` keeps only the first ones.
 
@@ -215,13 +215,13 @@ the labels that at least that many raters saw (``"most"``, ``"half"``,
    # ['gravestone', 'cemetery', 'grass', 'tree', 'number', 'text',
    #  'inscription', 'tree trunk', 'stone wall']
 
-   labels.list(image, seen_by="most")
+   labels.list(image, min_seen_by="most")
    # ['gravestone', 'cemetery', 'grass', 'tree', 'number', 'text']
 
    labels.list(image, max_rank=3)
    # ['gravestone', 'cemetery', 'grass']
 
-   labels.get(image, seen_by="half")  # its rows as a DataFrame
+   labels.get(image, min_seen_by="half")  # its rows as a DataFrame
 
 ``labels.metadata`` holds the whole labels file as one table, and
 ``labels.images()`` lists all 25,052 image names in file order.
@@ -232,21 +232,22 @@ Find images
 :meth:`~laion_fmri.Labels.images_with` returns the names of all images
 that carry a label. Images where it is label 1 come first, then those
 where it is label 2, and so on. Images of the same rank keep the file
-order. The filters ``seen_by`` and ``max_rank`` work here too.
+order. The filters ``min_seen_by`` and ``max_rank`` work here too.
 
 .. code-block:: python
 
-   person_images = labels.images_with("person")
-   len(person_images)  # 2269
+   woman_images = labels.images_with("woman")
+   len(woman_images)  # 2824
 
-   len(labels.images_with("person", seen_by="most"))  # 1304
-   len(labels.images_with("person", max_rank=1))  # 77
+   len(labels.images_with("woman", min_seen_by="most"))  # 2262
+   len(labels.images_with("woman", max_rank=1))  # 800
 
 A search for a label finds that label only. To include every label under
 a category, search with ``category=``. The category ``dog``, for example,
 holds the label ``dog`` and the 22 other labels under it, such as
-``puppy`` or ``chihuahua (dog)``. The package adds one category of its own,
-``people``, which joins the categories ``human`` and ``group of people``.
+``puppy`` or ``chihuahua (dog)``. The category ``people`` holds the label
+``person``, which is also the category of single persons such as
+``woman``, and the labels for groups of people such as ``crowd``.
 A label that is also a category gives a warning that points to
 ``category=``.
 
@@ -254,7 +255,7 @@ A label that is also a category gives a warning that points to
 
    len(labels.images_with("dog"))  # 428, with a warning
    len(labels.images_with(category="dog"))  # 440
-   len(labels.images_with(category="people", seen_by="most"))  # 6940
+   len(labels.images_with(category="people", min_seen_by="most"))  # 6940
 
 Labels must be spelled exactly as in the dictionary. An unknown label
 raises a ``KeyError`` that lists close matches, so ``bat`` suggests
@@ -282,35 +283,35 @@ follows this nesting all the way down.
    # ['bulldog (dog)', 'chihuahua (dog)', 'cocker spaniel (dog)',
    #  'collie (dog)']
 
-:meth:`~laion_fmri.Labels.categories` lists all category names,
-``people`` included. :meth:`~laion_fmri.Labels.categories_of` gives the
+:meth:`~laion_fmri.Labels.categories` lists all category names.
+:meth:`~laion_fmri.Labels.categories_of` gives the
 direct categories of a label, as in the dictionary, and
 :meth:`~laion_fmri.Labels.members` every label a category search uses,
 in alphabetical order. ``labels.dictionary`` holds the whole dictionary
 as one table.
 
-Word lists
-==========
+Word sources
+============
 
-``word_list=`` keeps only the labels of one word list: ``"THINGS"``,
-``"MSCOCO"``, ``"LAION"`` (the caption words), ``"human"`` or
-``"author"`` (added for the abstract images). Which list a label
-belongs to is read from the dictionary.
+``word_source=`` keeps only the labels from one word source, one of
+``"THINGS"``, ``"MSCOCO"``, ``"LAION"`` (the caption words), ``"rater"``
+and ``"author"`` (added for the abstract images). The source of a label
+is read from the dictionary.
 With ``"THINGS"`` or ``"MSCOCO"``, labels are also shown and searched by
 their THINGS or MSCOCO names, so ``baby walker`` becomes ``walker2``. This
 helps to match the labels with other data that uses these names.
-``word_list`` works with ``list``, ``get``, ``images_with``, ``find``,
+``word_source`` works with ``list``, ``get``, ``images_with``, ``find``,
 ``members`` and with ``sub.labels``.
 
 .. code-block:: python
 
-   labels.list(image, word_list="THINGS")
+   labels.list(image, word_source="THINGS")
    # ['gravestone', 'grass', 'tree', 'tree_trunk']
-   labels.list(image, word_list="LAION")
+   labels.list(image, word_source="LAION")
    # ['cemetery', 'number', 'text', 'inscription', 'stone wall']
 
    # the label "baby walker", by its THINGS name
-   len(labels.images_with("walker2", word_list="THINGS"))  # 6
+   len(labels.images_with("walker2", word_source="THINGS"))  # 6
 
 Subsets and abstract images
 ===========================
@@ -372,7 +373,7 @@ other trial accessors, they take the global trial index, a row of
    # face ROI betas of the ses-01 trials that showed people
    betas = sub.get_betas(session="ses-01", roi="face")  # 1044 rows
    mask = sub.labels.trial_mask(
-       category="people", session="ses-01", seen_by="most",
+       category="people", session="ses-01", min_seen_by="most",
    )
    mask.sum()  # 268
    people_betas = betas[mask]
@@ -385,7 +386,7 @@ other trial accessors, they take the global trial index, a row of
    len(mask)  # 469
 
    # one mask per session
-   masks = sub.labels.trial_mask("person", session=["ses-01", "ses-02"])
+   masks = sub.labels.trial_mask("woman", session=["ses-01", "ses-02"])
 
 Combining labels with other data
 ================================
@@ -478,23 +479,25 @@ of a session differ between participants, so each one gets its own mask.
 Good to know
 ============
 
-* **Unseen labels are kept by default.** Without ``seen_by``, every call
+* **Unseen labels are kept by default.** Without ``min_seen_by``, every call
   keeps all labels, also the 16,312 rows (8%) that no rater clicked in the
-  second study. ``seen_by="few"`` or stricter leaves them out.
+  second study. ``min_seen_by="few"`` or stricter leaves them out.
 * **Abstract images are left out by default.** The ``n_images`` column of
   the dictionary counts them, so 151 labels find fewer images than
   ``n_images`` says, and ``stimuli="shared"`` finds 1,379 images instead
   of 1,492. ``abstract="include"`` counts them.
-* **Abstract labels have no ratings.** ``seen_by`` keeps every abstract
-  label, while ``max_rank`` cuts them as usual. ``word_list`` reads the list
-  of a label from the dictionary, so ``word_list="THINGS"`` keeps 36
+* **Abstract labels have no ratings.** ``min_seen_by`` keeps every
+  abstract label, while ``max_rank`` cuts them as usual. ``word_source``
+  reads the source of a label from the dictionary, so
+  ``word_source="THINGS"`` keeps 36
   abstract labels whose word is a THINGS word, such as ``pie`` for the
   wedges of a Kanizsa figure. The abstract labels ``deeprecon``,
   ``positive control``,
   ``negative control`` and ``comparison`` name the image set, not what the
   image shows.
-* **Shape words skip category searches.** The abstract labels band,
-  cross, donut, frame, octopus, pie and ring name shapes. Category searches skip them, also with ``abstract="include"``,
+* **Shape words skip category searches.** The abstract labels ``band``,
+  ``cross``, ``donut``, ``frame``, ``octopus``, ``pie`` and ``ring`` name
+  shapes. Category searches skip them, also with ``abstract="include"``,
   so ``category="food"`` finds no Kanizsa figure. A search for the label
   itself finds them.
 * **Plain words and words with a meaning in brackets.** The plain labels
@@ -505,10 +508,10 @@ Good to know
   them, and ``labels.find("orange", abstract="include")`` lists all
   spellings.
 * **THINGS names that look like other labels.** With
-  ``word_list="THINGS"``, the names ``arrow``, ``cooker``, ``diamond``,
+  ``word_source="THINGS"``, the names ``arrow``, ``cooker``, ``diamond``,
   ``orange`` and ``triangle`` mean ``arrow (weapon)``, ``crock pot``,
   ``diamond (gemstone)``, ``orange (fruit)`` and
-  ``triangle (musical instrument)``. Without ``word_list``, the same names
+  ``triangle (musical instrument)``. Without ``word_source``, the same names
   find other labels.
 * **Warnings in loops.** A loop of label searches over
   ``labels.members(...)`` gives the warnings above for some labels. Wrap
@@ -527,7 +530,7 @@ Good to know
   ``Labels()`` or ``load_subject()`` reads the new files. Objects made
   before keep the old ones.
 * **Spelling.** Labels and categories must match the dictionary exactly,
-  so ``"Dog"`` raises a ``KeyError``. ``seen_by``, ``word_list``,
+  so ``"Dog"`` raises a ``KeyError``. ``min_seen_by``, ``word_source``,
   ``dataset`` and ``abstract`` take any case, and ``stimuli`` is lower case
   as in ``get_betas``.
 
@@ -580,15 +583,15 @@ Summary
    * - Filter
      - Values
      - Default
-   * - ``seen_by``
+   * - ``min_seen_by``
      - ``"most"``, ``"half"``, ``"few"``, ``"none"``
      - all labels
    * - ``max_rank``
      - a whole number
      - all ranks
-   * - ``word_list``
-     - ``"THINGS"``, ``"MSCOCO"``, ``"LAION"``, ``"human"``, ``"author"``
-     - all lists
+   * - ``word_source``
+     - ``"THINGS"``, ``"MSCOCO"``, ``"LAION"``, ``"rater"``, ``"author"``
+     - all sources
    * - ``stimuli``
      - ``"shared"``, ``"unique"``
      - all images
@@ -601,6 +604,6 @@ Summary
      - ``"exclude"``
 
 ``images_with`` and ``trial_mask`` take all six filters. ``list``, ``get``,
-``sub.labels.list`` and ``sub.labels.for_image`` take ``seen_by``,
-``max_rank`` and ``word_list``. ``find`` takes ``word_list`` and
-``abstract``, and ``members`` takes ``word_list``.
+``sub.labels.list`` and ``sub.labels.for_image`` take ``min_seen_by``,
+``max_rank`` and ``word_source``. ``find`` takes ``word_source`` and
+``abstract``, and ``members`` takes ``word_source``.

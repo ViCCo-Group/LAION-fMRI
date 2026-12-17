@@ -21,9 +21,18 @@ The label dictionary was corrected twice after the release. On
 2026-12-05, the THINGS categories of 17 labels were fixed. On
 2026-12-08, the categories of 31 more labels were fixed (for example,
 ``keyboard (computer)`` was under musical instrument), and the 129
-labels of the abstract images got categories. The labels file did not
-change. Earlier versions of the dictionary are kept in
-``archive/labels/``.
+labels of the abstract images got categories.
+
+On 2026-12-17, both files got one name per meaning. In the labels file,
+``label_idx`` is now ``label_rank``, ``source`` is now ``labeled_by`` and
+``category`` is now ``seen_by``. ``labeled_by`` has three values,
+``model``, ``rater`` and ``author``. In the dictionary, ``source`` is now
+``word_source``, and its value ``human`` is now ``rater``. The category
+human is now ``person``, and the new category ``people`` holds the label
+``person`` and the labels for groups of people. Ranks and ratings did not
+change. The package reads only the new files, and
+``laion_fmri.download_labels()`` fetches them. Earlier versions of both
+files are kept in ``archive/labels/``.
 
 The package reads the labels with ``laion_fmri.download_labels()`` and
 ``laion_fmri.Labels`` (also ``stim.labels``), and links them to the
