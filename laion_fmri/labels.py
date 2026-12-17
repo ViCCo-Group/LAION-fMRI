@@ -21,12 +21,11 @@ labels of one image are in consecutive rows. Columns:
 =====================  ======================================================
 ``image_name``         Stimulus filename. Join key against
                        ``task-images_metadata.csv``.
-``label_idx``          Rank of the label within the image, ``1`` = first.
+``label_rank``         Rank of the label within the image, ``1`` = first.
 ``label``              The label text.
-``source``             How the label came to the image: ``"model"``,
-                       ``"human"``, ``"recovered"``, ``"filler"`` or
-                       ``"author"``.
-``category``           How many raters saw the label: ``"seen by most"``,
+``labeled_by``         How the label came to the image: ``"model"``,
+                       ``"rater"`` or ``"author"``.
+``seen_by``            How many raters saw the label: ``"seen by most"``,
                        ``"seen by half"``, ``"seen by few"`` or
                        ``"seen by none"``.
 ``share``              Share of raters who clicked the label, in percent.
@@ -37,17 +36,15 @@ labels of one image are in consecutive rows. Columns:
 =====================  ======================================================
 
 Abstract labels, the labels of the 113 abstract images, were written by
-the dataset authors (source ``"author"``) and were not rated, so their
-rating columns (``category`` to ``noclicks_bad``) are missing.
+the dataset authors (labeled by ``"author"``) and were not rated, so
+their rating columns (``seen_by`` to ``noclicks_bad``) are missing.
 
 The label dictionary (``stimuli/task-images_desc-labeldictionary.csv``,
 one row per label) says which categories each label belongs to
 (``things_category`` and ``laion_category``, ``;``-delimited). A
 category can itself be a label with categories of its own, so
 categories nest: ``"food"`` holds ``"fruit"``, which holds ``"apple"``.
-Searching by category follows this nesting all the way down. The
-package adds one grouping of its own, ``"people"``, which stands for
-the categories ``"human"`` and ``"group of people"`` together.
+Searching by category follows this nesting all the way down.
 
 The labels are public and do not need the stimulus images: read them
 with :class:`Labels` directly. With the images downloaded, the same
@@ -66,7 +63,7 @@ For every row of one image, with the ratings:
 Images that carry a label, the surest first (label 1 before label 2,
 and so on), keeping only labels that most raters saw:
 
->>> stim.labels.images_with("dog", seen_by="most")
+>>> stim.labels.images_with("dog", min_seen_by="most")
 
 Images that carry ``"dog"`` or any label under it (the dog breeds), or
 any label of a person or a group of people:
@@ -74,23 +71,23 @@ any label of a person or a group of people:
 >>> stim.labels.images_with(category="dog")
 >>> stim.labels.images_with(category="people")
 
-Word lists: the dictionary says which word lists each label comes from
-(``source``): THINGS (``"THINGS"``), MS-COCO (``"MSCOCO"``), the LAION
-captions (``"LAION"``), entries typed by raters (``"human"``) and the
-abstract labels (``"author"``). ``word_list=`` keeps only the labels of
-one list. With ``"THINGS"`` or ``"MSCOCO"`` it also names every label by
-its id in that database, both in results and in a label you search
-for: ``"baby walker"`` is ``"walker2"`` in THINGS and ``"bike"`` is
-``"bicycle"`` in MS-COCO. Here THINGS means every label with a
-``things_id`` and MS-COCO every label with an ``mscoco_id``. Two labels
-can share one id (``"cooker"`` and ``"crock pot"`` are both THINGS
-``"cooker"``).
+Word sources: the dictionary says which word sources each label comes
+from (``word_source``): THINGS (``"THINGS"``), MS-COCO (``"MSCOCO"``),
+the LAION captions (``"LAION"``), entries typed by raters (``"rater"``)
+and the abstract labels (``"author"``). ``word_source=`` keeps only the
+labels of one source. With ``"THINGS"`` or ``"MSCOCO"`` it also names
+every label by its id in that database, both in results and in a label
+you search for: ``"baby walker"`` is ``"walker2"`` in THINGS and
+``"bike"`` is ``"bicycle"`` in MS-COCO. Here THINGS means every label
+with a ``things_id`` and MS-COCO every label with an ``mscoco_id``. Two
+labels can share one id (``"cooker"`` and ``"crock pot"`` are both
+THINGS ``"cooker"``).
 
 >>> stim.labels.list("shared_12rep_LAION_cluster_1003_i0.jpg",
-...                  word_list="THINGS")
+...                  word_source="THINGS")
 ['hand', 'finger', 'nail_polish', 'sweater']
->>> stim.labels.images_with("walker2", word_list="THINGS")
->>> stim.labels.members("animal", word_list="THINGS")
+>>> stim.labels.images_with("walker2", word_source="THINGS")
+>>> stim.labels.members("animal", word_source="THINGS")
 
 The dictionary and its categories:
 
@@ -123,7 +120,7 @@ from laion_fmri.config import get_data_dir
 
 #: Text columns. Read as text, so labels such as ``"2"`` or ``"nan"``
 #: stay labels instead of turning into numbers or missing values.
-_TEXT_COLUMNS = ("image_name", "label", "source", "category")
+_TEXT_COLUMNS = ("image_name", "label", "labeled_by", "seen_by")
 
 #: Rating columns: whole numbers, missing for abstract labels.
 _COUNT_COLUMNS = (
@@ -131,9 +128,11 @@ _COUNT_COLUMNS = (
 )
 
 #: Columns the reader needs.
-_REQUIRED_COLUMNS = ("image_name", "label_idx", "label", "source", "category")
+_REQUIRED_COLUMNS = (
+    "image_name", "label_rank", "label", "labeled_by", "seen_by",
+)
 
-#: Rating levels of the ``category`` column, from most to least sure.
+#: Values of the ``seen_by`` column, from most to least sure.
 SEEN_BY_LEVELS = (
     "seen by most", "seen by half", "seen by few", "seen by none",
 )
@@ -145,11 +144,6 @@ _CATEGORY_COLUMNS = ("things_category", "laion_category")
 _DICTIONARY_OPTIONAL = (
     "things_id", "mscoco_id", "things_category", "laion_category",
 )
-
-#: Groupings the package adds on top of the dictionary. An alias names
-#: several categories at once. ``"people"`` is neither a label nor a
-#: category in the files.
-CATEGORY_ALIASES = {"people": ("human", "group of people")}
 
 # Hand exclusions for category searches, of two kinds.
 #
@@ -323,28 +317,29 @@ def _check_subset(stimuli, dataset, abstract):
     return stimuli, datasets, abstract.lower()
 
 
-#: Word lists of the label dictionary, for ``word_list=``.
-WORD_LISTS = ("THINGS", "MSCOCO", "LAION", "human", "author")
+#: Word sources of the label dictionary, for ``word_source=``.
+WORD_SOURCES = ("THINGS", "MSCOCO", "LAION", "rater", "author")
 
-#: Word lists whose labels have their own names (ids) in a database.
+#: Word sources whose labels have their own names (ids) in a database.
 _ID_COLUMNS = {"THINGS": "things_id", "MSCOCO": "mscoco_id"}
 
 
-def _check_word_list(word_list):
-    """Return the word list's name as in ``WORD_LISTS`` (or None)."""
-    if word_list is None:
+def _check_word_source(word_source):
+    """Return the word source's name as in ``WORD_SOURCES`` (or None)."""
+    if word_source is None:
         return None
-    if not isinstance(word_list, str):
+    if not isinstance(word_source, str):
         raise TypeError(
-            f"word_list must be a string such as 'THINGS'; got {word_list!r}."
+            "word_source must be a string such as 'THINGS'; "
+            f"got {word_source!r}."
         )
-    canonical = {w.lower(): w for w in WORD_LISTS}.get(
-        word_list.strip().lower(),
+    canonical = {w.lower(): w for w in WORD_SOURCES}.get(
+        word_source.strip().lower(),
     )
     if canonical is None:
         raise ValueError(
-            f"word_list must be one of {list(WORD_LISTS)} (any case); "
-            f"got {word_list!r}."
+            f"word_source must be one of {list(WORD_SOURCES)} (any case); "
+            f"got {word_source!r}."
         )
     return canonical
 
@@ -372,26 +367,28 @@ def _close_matches(query, known, n=5):
     return qualified + [s for s in similar if s not in qualified]
 
 
-def _seen_by_levels(seen_by):
-    """Return the ``category`` values that pass ``seen_by`` (or None).
+def _seen_by_levels(min_seen_by):
+    """Return the ``seen_by`` values that pass ``min_seen_by`` (or None).
 
-    ``seen_by`` names the lowest level to keep: ``"half"`` keeps
-    ``"seen by most"`` and ``"seen by half"``. The short form
-    (``"half"``) and the full text (``"seen by half"``) both work.
+    ``min_seen_by`` names the lowest ``seen_by`` value to keep:
+    ``"half"`` keeps ``"seen by most"`` and ``"seen by half"``. The
+    short form (``"half"``) and the full text (``"seen by half"``) both
+    work.
     """
-    if seen_by is None:
+    if min_seen_by is None:
         return None
-    if not isinstance(seen_by, str):
+    if not isinstance(min_seen_by, str):
         raise TypeError(
-            f"seen_by must be a string such as 'most'; got {seen_by!r}."
+            "min_seen_by must be a string such as 'most'; "
+            f"got {min_seen_by!r}."
         )
-    key = seen_by.strip().lower()
+    key = min_seen_by.strip().lower()
     if not key.startswith("seen by "):
         key = "seen by " + key
     if key not in SEEN_BY_LEVELS:
         raise ValueError(
-            "seen_by must be 'most', 'half', 'few' or 'none' (or the full "
-            f"text, e.g. 'seen by half'); got {seen_by!r}."
+            "min_seen_by must be 'most', 'half', 'few' or 'none' (or the "
+            f"full text, e.g. 'seen by half'); got {min_seen_by!r}."
         )
     return set(SEEN_BY_LEVELS[: SEEN_BY_LEVELS.index(key) + 1])
 
@@ -411,28 +408,28 @@ def _check_max_rank(max_rank):
     return int(max_rank)
 
 
-def _check_filters(seen_by, max_rank, word_list):
+def _check_filters(min_seen_by, max_rank, word_source):
     """Check the filter values before anything is read or looked up."""
-    _seen_by_levels(seen_by)
+    _seen_by_levels(min_seen_by)
     _check_max_rank(max_rank)
-    _check_word_list(word_list)
+    _check_word_source(word_source)
 
 
-def _filter_rows(rows, seen_by=None, max_rank=None):
-    """Keep the label rows that pass ``seen_by`` and ``max_rank``.
+def _filter_rows(rows, min_seen_by=None, max_rank=None):
+    """Keep the label rows that pass ``min_seen_by`` and ``max_rank``.
 
     Labels without a rating (the abstract labels)
-    pass every ``seen_by`` level. ``max_rank`` compares against
-    ``label_idx``, the rank in the file.
+    pass every ``min_seen_by`` value. ``max_rank`` compares against
+    ``label_rank``, the rank in the file.
     """
-    levels = _seen_by_levels(seen_by)
+    levels = _seen_by_levels(min_seen_by)
     rank = _check_max_rank(max_rank)
     keep = pd.Series(True, index=rows.index)
     if levels is not None:
-        category = rows["category"]
-        keep &= category.isna() | category.isin(levels)
+        seen_by = rows["seen_by"]
+        keep &= seen_by.isna() | seen_by.isin(levels)
     if rank is not None:
-        keep &= rows["label_idx"] <= rank
+        keep &= rows["label_rank"] <= rank
     return rows[keep]
 
 
@@ -446,11 +443,11 @@ def _read_labels_csv(path: Path) -> pd.DataFrame:
         path,
         dtype={
             **{c: str for c in _TEXT_COLUMNS},
-            "label_idx": "int64",
+            "label_rank": "int64",
             **{c: "Int64" for c in _COUNT_COLUMNS},
         },
         keep_default_na=False,
-        na_values={c: [""] for c in ("category", *_COUNT_COLUMNS)},
+        na_values={c: [""] for c in ("seen_by", *_COUNT_COLUMNS)},
     )
     missing = [c for c in _REQUIRED_COLUMNS if c not in df.columns]
     if missing:
@@ -464,7 +461,7 @@ def _read_labels_csv(path: Path) -> pd.DataFrame:
 def _read_dictionary_csv(path: Path) -> pd.DataFrame:
     """Read the label dictionary CSV with safe types.
 
-    Labels and word lists stay text as written. Empty ids and
+    Labels and word sources stay text as written. Empty ids and
     categories become missing values. ``n_images`` is a whole number
     (missing if empty).
     """
@@ -475,7 +472,7 @@ def _read_dictionary_csv(path: Path) -> pd.DataFrame:
         na_values={c: [""] for c in (*_DICTIONARY_OPTIONAL, "n_images")},
     )
     missing = [
-        c for c in ("label", "source", *_CATEGORY_COLUMNS)
+        c for c in ("label", "word_source", *_CATEGORY_COLUMNS)
         if c not in df.columns
     ]
     if missing:
@@ -522,13 +519,13 @@ class Labels:
         self._rows_by_image: dict[str, object] | None = None
         self._image_pos: dict[str, int] = {}
         # The dictionary is read on first use: by category searches,
-        # word lists and the dictionary helpers. A label search reads it
+        # word sources and the dictionary helpers. A label search reads it
         # only if the file is there, to warn when the label is also a
         # category.
         self._dict_path = label_dictionary_path(self.data_dir)
         self._dictionary: pd.DataFrame | None = None
         self._members: dict[str, list[str]] | None = None
-        self._word_lists: dict[str, dict[str, str]] = {}
+        self._word_sources: dict[str, dict[str, str]] = {}
         self._twins: dict[str, list[str]] | None = None
         self._subsets: pd.DataFrame | None = None
 
@@ -538,8 +535,8 @@ class Labels:
     def metadata(self) -> pd.DataFrame:
         """The labels CSV as a DataFrame (one row per image x label).
 
-        Columns: ``image_name``, ``label_idx``, ``label``, ``source``,
-        ``category``, ``share``, ``clicks_good``, ``clicks_bad``,
+        Columns: ``image_name``, ``label_rank``, ``label``, ``labeled_by``,
+        ``seen_by``, ``share``, ``clicks_good``, ``clicks_bad``,
         ``noclicks_good``, ``noclicks_bad``. Rows are in file order.
         """
         if self._meta is None:
@@ -574,30 +571,32 @@ class Labels:
         self,
         image_name: str,
         *,
-        seen_by: str | None = None,
+        min_seen_by: str | None = None,
         max_rank: int | None = None,
-        word_list: str | None = None,
+        word_source: str | None = None,
     ) -> pd.DataFrame:
         """Return the label rows of one image, as a DataFrame.
 
-        Rows are ordered by ``label_idx`` (rank 1 first).
+        Rows are ordered by ``label_rank`` (rank 1 first).
 
         Parameters
         ----------
         image_name : str
-        seen_by : {"most", "half", "few", "none"}, optional
+        min_seen_by : {"most", "half", "few", "none"}, optional
             Keep only labels rated at least this surely: ``"half"`` keeps
             ``"seen by most"`` and ``"seen by half"``. The full text
             (``"seen by half"``) works too. Abstract labels (abstract
             images, not rated) are always kept. ``None`` (default) keeps
             every label, including ``"seen by none"``.
         max_rank : int, optional
-            Keep only labels with ``label_idx <= max_rank``, e.g.
+            Keep only labels with ``label_rank <= max_rank``, e.g.
             ``max_rank=1`` for the first label only.
-        word_list : {"THINGS", "MSCOCO", "LAION", "human", "author"}, optional
-            Keep only labels of this word list (any case); see the module
-            notes on word lists. With ``"THINGS"`` or ``"MSCOCO"`` the
-            table gains a ``things_id`` or ``mscoco_id`` column.
+        word_source : str, optional
+            One of ``"THINGS"``, ``"MSCOCO"``, ``"LAION"``, ``"rater"`` or
+            ``"author"`` (:data:`WORD_SOURCES`). Keep only labels of this
+            word source (any case); see the module notes on word sources.
+            With ``"THINGS"`` or ``"MSCOCO"`` the table gains a
+            ``things_id`` or ``mscoco_id`` column.
 
         Raises
         ------
@@ -605,23 +604,23 @@ class Labels:
             If the image has no labels (every stimulus image has some,
             so this usually means a misspelled name).
         ValueError, TypeError
-            If ``seen_by``, ``max_rank`` or ``word_list`` is not a valid
-            value.
+            If ``min_seen_by``, ``max_rank`` or ``word_source`` is not a
+            valid value.
         FileNotFoundError
-            If ``word_list`` is used and the label dictionary file is
-            missing (it says which list each label comes from).
+            If ``word_source`` is used and the label dictionary file is
+            missing (it says which source each label comes from).
         """
-        _check_filters(seen_by, max_rank, word_list)
-        names = self._word_list_names(word_list)
+        _check_filters(min_seen_by, max_rank, word_source)
+        names = self._word_source_names(word_source)
         positions = self._positions(image_name)
         rows = self.metadata.iloc[positions]
-        rows = _filter_rows(rows, seen_by=seen_by, max_rank=max_rank)
+        rows = _filter_rows(rows, min_seen_by=min_seen_by, max_rank=max_rank)
         if names is not None:
             rows = rows[rows["label"].isin(list(names))]
-            column = _ID_COLUMNS.get(_check_word_list(word_list))
+            column = _ID_COLUMNS.get(_check_word_source(word_source))
             if column is not None:
                 rows = rows.assign(**{column: rows["label"].map(names)})
-        return rows.sort_values("label_idx", kind="stable").reset_index(
+        return rows.sort_values("label_rank", kind="stable").reset_index(
             drop=True,
         )
 
@@ -629,21 +628,21 @@ class Labels:
         self,
         image_name: str,
         *,
-        seen_by: str | None = None,
+        min_seen_by: str | None = None,
         max_rank: int | None = None,
-        word_list: str | None = None,
+        word_source: str | None = None,
     ) -> list[str]:
         """Labels of ``image_name`` as a list of strings, rank 1 first.
 
-        ``seen_by``, ``max_rank`` and ``word_list`` filter as in
-        :meth:`get`. With ``word_list="THINGS"`` or ``"MSCOCO"`` the
+        ``min_seen_by``, ``max_rank`` and ``word_source`` filter as in
+        :meth:`get`. With ``word_source="THINGS"`` or ``"MSCOCO"`` the
         labels are given by their THINGS or MS-COCO names, each name
         once.
 
         >>> name = "shared_12rep_LAION_cluster_1003_i0.jpg"
-        >>> stim.labels.list(name, seen_by="most")   # surest labels only
-        >>> stim.labels.list(name, max_rank=3)       # the first three
-        >>> stim.labels.list(name, word_list="THINGS")
+        >>> stim.labels.list(name, min_seen_by="most")  # surest labels only
+        >>> stim.labels.list(name, max_rank=3)          # the first three
+        >>> stim.labels.list(name, word_source="THINGS")
 
         Raises
         ------
@@ -653,12 +652,12 @@ class Labels:
             As in :meth:`get`.
         """
         rows = self.get(
-            image_name, seen_by=seen_by, max_rank=max_rank,
-            word_list=word_list,
+            image_name, min_seen_by=min_seen_by, max_rank=max_rank,
+            word_source=word_source,
         )
-        column = _ID_COLUMNS.get(_check_word_list(word_list), "label")
+        column = _ID_COLUMNS.get(_check_word_source(word_source), "label")
         names = rows[column].tolist()
-        if word_list is not None:
+        if word_source is not None:
             names = list(dict.fromkeys(names))  # two labels can share an id
         return names
 
@@ -672,9 +671,9 @@ class Labels:
         stimuli: str | None = None,
         dataset: str | list[str] | None = None,
         abstract: str = "exclude",
-        seen_by: str | None = None,
+        min_seen_by: str | None = None,
         max_rank: int | None = None,
-        word_list: str | None = None,
+        word_source: str | None = None,
     ) -> list[str]:
         """Images that carry a label, or any label of a category.
 
@@ -685,7 +684,7 @@ class Labels:
         with several matching labels counts once, at its best rank.
 
         The 113 abstract images (OOD shapes, Gabor patches and classic
-        illusions, labelled by the authors) are left out unless
+        illusions, labeled by the authors) are left out unless
         ``abstract`` asks for them. ``stimuli`` and ``dataset`` keep
         only images of that part of the stimulus set. Without ``label``
         and ``category`` the result is every image of the part the
@@ -699,12 +698,11 @@ class Labels:
             ``"dog"`` or ``"bat (animal)"``).
         category : str, optional
             A category from the label dictionary, e.g. ``"dog"``,
-            ``"food"`` or ``"human"``, or the alias ``"people"``
-            (``"human"`` and ``"group of people"``). Matches the
-            category word itself if it is a label, and every label under
-            it, all the way down the nesting: ``category="food"`` also
-            finds ``"apple"`` through ``"fruit"``. A few labels are left
-            out by hand where the nesting joins two meanings of one word:
+            ``"food"`` or ``"people"``. Matches the category word itself
+            if it is a label, and every label under it, all the way down
+            the nesting: ``category="food"`` also finds ``"apple"``
+            through ``"fruit"``. A few labels are left out by hand where
+            the nesting joins two meanings of one word:
             ``category="pet"`` does not reach the tiger through ``"cat"``
             (:data:`CATEGORY_EXCLUSIONS`). Needs the label dictionary
             file.
@@ -718,20 +716,21 @@ class Labels:
         abstract : {"exclude", "only", "include"}, default "exclude"
             Leave the abstract images out, take only them, or take every
             image.
-        seen_by : {"most", "half", "few", "none"}, optional
+        min_seen_by : {"most", "half", "few", "none"}, optional
             Count the image only if a matching label is rated at least
             this surely on it; see :meth:`get`. Abstract labels always
             count.
         max_rank : int, optional
-            Count the image only if a matching label has ``label_idx <=
+            Count the image only if a matching label has ``label_rank <=
             max_rank`` on it, e.g. ``max_rank=1`` for images whose first
             label it is.
-        word_list : {"THINGS", "MSCOCO", "LAION", "human", "author"}, optional
-            Match only labels of this word list (any case); see the
-            module notes on word lists. With ``"THINGS"`` or
-            ``"MSCOCO"``, ``label`` is a THINGS or MS-COCO name:
-            ``images_with("walker2", word_list="THINGS")`` finds the
-            label ``"baby walker"``.
+        word_source : str, optional
+            One of ``"THINGS"``, ``"MSCOCO"``, ``"LAION"``, ``"rater"`` or
+            ``"author"`` (:data:`WORD_SOURCES`). Match only labels of this
+            word source (any case); see the module notes on word sources.
+            With ``"THINGS"`` or ``"MSCOCO"``, ``label`` is a THINGS or
+            MS-COCO name: ``images_with("walker2", word_source="THINGS")``
+            finds the label ``"baby walker"``.
 
         Returns
         -------
@@ -747,17 +746,17 @@ class Labels:
             names close matches.
         TypeError
             If both ``label`` and ``category`` are given, the one given
-            is not a string, ``seen_by``, ``max_rank`` or ``word_list``
-            is given without either, or ``dataset`` is not a name or a
-            list of names.
+            is not a string, ``min_seen_by``, ``max_rank`` or
+            ``word_source`` is given without either, or ``dataset`` is
+            not a name or a list of names.
         ValueError
-            If ``stimuli``, ``dataset``, ``abstract``, ``seen_by``,
-            ``max_rank`` or ``word_list`` is not a valid value, or
+            If ``stimuli``, ``dataset``, ``abstract``, ``min_seen_by``,
+            ``max_rank`` or ``word_source`` is not a valid value, or
             ``stimuli`` or ``dataset`` is used on image names that do not
             follow the release naming (``shared_`` or ``unique_``, then
             the dataset).
         FileNotFoundError
-            If ``category`` or ``word_list`` is used and the label
+            If ``category`` or ``word_source`` is used and the label
             dictionary file is missing.
 
         Warns
@@ -765,7 +764,7 @@ class Labels:
         UserWarning
             If ``label`` is also a category: the search uses the label
             only, and the warning points to ``category=``. Also, without
-            ``word_list``, if other labels spell the same word with a
+            ``word_source``, if other labels spell the same word with a
             meaning in brackets (``"orange"`` and ``"orange (fruit)"``):
             the search uses ``label`` as written, and the warning names
             the others. Also if the result is empty only because the
@@ -774,21 +773,22 @@ class Labels:
         Examples
         --------
         >>> stim.labels.images_with("dog")
-        >>> stim.labels.images_with("dog", seen_by="most", max_rank=3)
+        >>> stim.labels.images_with("dog", min_seen_by="most", max_rank=3)
         >>> stim.labels.images_with(category="dog")      # dog + breeds
-        >>> stim.labels.images_with(category="people", seen_by="most")
-        >>> stim.labels.images_with(category="animal", word_list="THINGS")
+        >>> stim.labels.images_with(category="people", min_seen_by="most")
+        >>> stim.labels.images_with(category="animal", word_source="THINGS")
         >>> stim.labels.images_with(category="animal", stimuli="shared")
         >>> stim.labels.images_with(dataset="OOD", abstract="only")
         """
         return self._find_images(
-            label, category, seen_by, max_rank, word_list,
+            label, category, min_seen_by, max_rank, word_source,
             caller="images_with", stimuli=stimuli, dataset=dataset,
             abstract=abstract,
         )
 
-    def _find_images(self, label, category, seen_by, max_rank, word_list,
-                     caller, stimuli=None, dataset=None, abstract="exclude"):
+    def _find_images(self, label, category, min_seen_by, max_rank,
+                     word_source, caller, stimuli=None, dataset=None,
+                     abstract="exclude"):
         """:meth:`images_with` for it and for ``sub.labels.trial_mask``.
 
         ``caller`` names the public method in error messages; warnings
@@ -797,7 +797,7 @@ class Labels:
         label, category = _plain(label), _plain(category)
         stimuli, datasets, abstract = _check_subset(stimuli, dataset,
                                                     abstract)
-        _check_filters(seen_by, max_rank, word_list)
+        _check_filters(min_seen_by, max_rank, word_source)
         if label is not None and category is not None:
             raise TypeError(
                 "Give label or category, not both, e.g. "
@@ -805,19 +805,19 @@ class Labels:
             )
         keep = self._image_subset(stimuli, datasets, abstract)
         if label is None and category is None:
-            if (seen_by, max_rank, word_list) != (None, None, None):
+            if (min_seen_by, max_rank, word_source) != (None, None, None):
                 raise TypeError(
-                    "seen_by, max_rank and word_list need a label or "
-                    f"category, e.g. {caller}('dog', seen_by='most')."
+                    "min_seen_by, max_rank and word_source need a label or "
+                    f"category, e.g. {caller}('dog', min_seen_by='most')."
                 )
             return keep.index[keep.to_numpy()].tolist()
-        wanted = self._search_labels(label, category, word_list, caller)
+        wanted = self._search_labels(label, category, word_source, caller)
         meta = self.metadata
         rows = meta[meta["label"].isin(wanted)]
         if category is not None:
-            rows = rows[~((rows["source"] == "author")
+            rows = rows[~((rows["labeled_by"] == "author")
                           & rows["label"].isin(_AUTHOR_SHAPE_WORDS))]
-        rows = _filter_rows(rows, seen_by=seen_by, max_rank=max_rank)
+        rows = _filter_rows(rows, min_seen_by=min_seen_by, max_rank=max_rank)
         inside = rows["image_name"].map(keep).to_numpy(dtype=bool)
         if not inside.any() and abstract == "exclude" and len(rows):
             with_abstract = self._image_subset(stimuli, datasets, "include")
@@ -834,7 +834,7 @@ class Labels:
         rows = rows[inside]
         order = rows["image_name"].map(self._image_pos)
         rows = rows.assign(_order=order).sort_values(
-            ["label_idx", "_order"], kind="stable",
+            ["label_rank", "_order"], kind="stable",
         )
         # Sorted by rank first, so the first row of an image is its best.
         return rows["image_name"].drop_duplicates().tolist()
@@ -847,7 +847,9 @@ class Labels:
         if self._subsets is None:
             meta = self.metadata
             images = self.images()
-            author = set(meta.loc[meta["source"] == "author", "image_name"])
+            author = set(
+                meta.loc[meta["labeled_by"] == "author", "image_name"]
+            )
             parsed = [_IMAGE_NAME.match(name) for name in images]
             self._subsets = pd.DataFrame({
                 "subset": [m.group(1) if m else None for m in parsed],
@@ -878,7 +880,7 @@ class Labels:
                 keep &= table["dataset"].isin(datasets)
         return keep
 
-    def find(self, text: str, *, word_list: str | None = None,
+    def find(self, text: str, *, word_source: str | None = None,
              abstract: str = "exclude") -> list[str]:
         """Labels that contain ``text``, case ignored, sorted.
 
@@ -891,11 +893,12 @@ class Labels:
         ----------
         text : str
             Part of a label, e.g. ``"walker"`` or ``"(dog)"``.
-        word_list : {"THINGS", "MSCOCO", "LAION", "human", "author"}, optional
-            Look only at the labels of this word list, as in :meth:`get`.
-            With ``"THINGS"`` or ``"MSCOCO"``, ``text`` is matched
-            against their THINGS or MS-COCO names, and those names are
-            returned, each once.
+        word_source : str, optional
+            One of ``"THINGS"``, ``"MSCOCO"``, ``"LAION"``, ``"rater"`` or
+            ``"author"`` (:data:`WORD_SOURCES`). Look only at the labels
+            of this word source, as in :meth:`get`. With ``"THINGS"`` or
+            ``"MSCOCO"``, ``text`` is matched against their THINGS or
+            MS-COCO names, and those names are returned, each once.
         abstract : {"exclude", "only", "include"}, default "exclude"
             Look at the labels of the other images, of the abstract
             images only, or of every image.
@@ -910,10 +913,10 @@ class Labels:
         TypeError
             If ``text`` is not a string.
         ValueError
-            If ``text`` is empty, or ``word_list`` or ``abstract`` is not
-            a valid value.
+            If ``text`` is empty, or ``word_source`` or ``abstract`` is
+            not a valid value.
         FileNotFoundError
-            If ``word_list`` is used and the label dictionary file is
+            If ``word_source`` is used and the label dictionary file is
             missing.
 
         Warns
@@ -926,7 +929,7 @@ class Labels:
         --------
         >>> stim.labels.find("walker")
         >>> stim.labels.find("(dog)")                   # the dog breeds
-        >>> stim.labels.find("walker", word_list="THINGS")
+        >>> stim.labels.find("walker", word_source="THINGS")
         >>> stim.labels.find("illusion", abstract="only")
         """
         text = _plain(text)
@@ -935,7 +938,7 @@ class Labels:
         if text == "":
             raise ValueError("text must not be empty.")
         _, _, abstract = _check_subset(None, None, abstract)
-        names = self._word_list_names(word_list)
+        names = self._word_source_names(word_source)
         needle = text.casefold()
         meta = self.metadata
 
@@ -966,12 +969,12 @@ class Labels:
     def dictionary(self) -> pd.DataFrame:
         """The label dictionary as a DataFrame (one row per label).
 
-        Columns: ``label``, ``source`` (word lists the label comes from,
-        ``;``-delimited: ``THINGS``, ``LAION``, ``MSCOCO``, ``human``,
-        ``author``), ``things_id``, ``mscoco_id``, ``things_category``,
-        ``laion_category`` (``;``-delimited) and ``n_images``. Empty ids
-        and categories are missing values. Rows are in file order
-        (alphabetical).
+        Columns: ``label``, ``word_source`` (word sources the label comes
+        from, ``;``-delimited: ``THINGS``, ``LAION``, ``MSCOCO``,
+        ``rater``, ``author``), ``things_id``, ``mscoco_id``,
+        ``things_category``, ``laion_category`` (``;``-delimited) and
+        ``n_images``. Empty ids and categories are missing values. Rows
+        are in file order (alphabetical).
 
         Read from ``task-images_desc-labeldictionary.csv`` on first use.
 
@@ -981,12 +984,12 @@ class Labels:
         return self._load_dictionary()
 
     def categories(self) -> list[str]:
-        """All category names, sorted, plus the alias ``"people"``.
+        """All category names, sorted.
 
         Any of them works as ``category=`` in :meth:`images_with` and in
         :meth:`members`.
         """
-        return sorted(set(self._category_members()) | set(CATEGORY_ALIASES))
+        return sorted(self._category_members())
 
     def categories_of(self, label: str) -> list[str]:
         """The categories a label belongs to, as listed in the dictionary.
@@ -1037,23 +1040,21 @@ class Labels:
         ]
 
     def members(
-        self, category: str, *, word_list: str | None = None,
+        self, category: str, *, word_source: str | None = None,
     ) -> list[str]:
         """Labels a search with ``category=`` matches, sorted.
 
         The category word itself if it is a label, plus every label
         under it, all the way down the nesting, without the labels
         :data:`CATEGORY_EXCLUSIONS` leaves out of this category.
-        ``"people"`` gives the labels of ``"human"`` and ``"group of
-        people"``. Includes labels of the dictionary that no image
-        carries.
+        Includes labels of the dictionary that no image carries.
 
-        ``word_list`` keeps only labels of one word list, as in
+        ``word_source`` keeps only labels of one word source, as in
         :meth:`get`. With ``"THINGS"`` or ``"MSCOCO"`` the labels are
         given by their THINGS or MS-COCO names, each name once.
 
         >>> stim.labels.members("dog")       # "dog" and the dog breeds
-        >>> stim.labels.members("animal", word_list="THINGS")
+        >>> stim.labels.members("animal", word_source="THINGS")
 
         Raises
         ------
@@ -1064,7 +1065,7 @@ class Labels:
             If the label dictionary file is missing.
         """
         found = self._labels_under(category)
-        names = self._word_list_names(word_list)
+        names = self._word_source_names(word_source)
         if names is None:
             return sorted(found)
         return sorted({names[label] for label in found if label in names})
@@ -1099,13 +1100,11 @@ class Labels:
         return self._members
 
     def _is_category(self, word) -> bool:
-        """True if ``word`` is a category or an alias.
+        """True if ``word`` is a category.
 
         False when the dictionary file is missing, so label search keeps
         working with the labels file alone.
         """
-        if word in CATEGORY_ALIASES:
-            return True
         if not self._dict_path.exists():
             return False
         return word in self._category_members()
@@ -1124,16 +1123,12 @@ class Labels:
                 f"got {category!r}."
             )
         members = self._category_members()
-        if category in CATEGORY_ALIASES:
-            roots = list(CATEGORY_ALIASES[category])
-        elif category in members:
-            roots = [category]
-        else:
+        if category not in members:
             raise KeyError(self._unknown_category_message(category))
         known = set(self._load_dictionary()["label"])
         found: set[str] = set()
         seen: set[str] = set()
-        todo = roots
+        todo = [category]
         while todo:
             word = todo.pop()
             if word in seen:
@@ -1156,14 +1151,14 @@ class Labels:
             message += f" Close categories: {close}."
         return message
 
-    def _unknown_label_message(self, label: str, word_list=None) -> str:
-        canonical = _check_word_list(word_list)
+    def _unknown_label_message(self, label: str, word_source=None) -> str:
+        canonical = _check_word_source(word_source)
         if canonical is None:
             message = f"No image carries the label {label!r}."
             known = pd.unique(self.metadata["label"]).tolist()
             message += self._id_hint(label)
         else:
-            names = self._word_list_names(canonical)
+            names = self._word_source_names(canonical)
             message = f"No image carries a {canonical} label {label!r}."
             if names.get(label, label) != label:
                 message += (
@@ -1173,7 +1168,7 @@ class Labels:
             elif label not in names and label in set(self.metadata["label"]):
                 message += (
                     f" {label!r} is a label, but not in the {canonical} "
-                    "word list."
+                    "word source."
                 )
             known = sorted(set(names.values()))
         is_category = self._is_category(label)
@@ -1191,50 +1186,51 @@ class Labels:
 
     def _id_hint(self, label: str) -> str:
         """Hint for a THINGS or MS-COCO name searched without
-        ``word_list`` (empty without the dictionary file)."""
+        ``word_source`` (empty without the dictionary file)."""
         if not self._dict_path.exists():
             return ""
         hint = ""
-        for word_list in _ID_COLUMNS:
+        for word_source in _ID_COLUMNS:
+            names = self._word_source_names(word_source)
             owners = sorted(
-                lab for lab, name in self._word_list_names(word_list).items()
-                if name == label
+                lab for lab, name in names.items() if name == label
             )
             if owners:
                 hint += (
-                    f" {label!r} is the {word_list} name of the label(s) "
-                    f"{owners}: search with word_list={word_list!r}, or "
+                    f" {label!r} is the {word_source} name of the label(s) "
+                    f"{owners}: search with word_source={word_source!r}, or "
                     "use the label as written."
                 )
         return hint
 
-    def _word_list_names(self, word_list) -> dict[str, str] | None:
-        """``{label: name}`` for the labels of a word list, or None.
+    def _word_source_names(self, word_source) -> dict[str, str] | None:
+        """``{label: name}`` for the labels of a word source, or None.
 
-        The name is the THINGS or MS-COCO id for those two lists (every
+        The name is the THINGS or MS-COCO id for those two sources (every
         label with an id belongs to them) and the label itself for the
-        others (labels whose ``source`` names the list).
+        others (labels whose ``word_source`` names the source).
         """
-        canonical = _check_word_list(word_list)
+        canonical = _check_word_source(word_source)
         if canonical is None:
             return None
-        if canonical not in self._word_lists:
+        if canonical not in self._word_sources:
             dictionary = self._load_dictionary()
             column = _ID_COLUMNS.get(canonical)
             if column is not None:
                 rows = dictionary[dictionary[column].notna()]
                 names = dict(zip(rows["label"], rows[column]))
             else:
-                in_list = dictionary["source"].map(
+                in_source = dictionary["word_source"].map(
                     lambda s: canonical in [x.strip() for x in s.split(";")]
                 )
                 names = {
-                    label: label for label in dictionary.loc[in_list, "label"]
+                    label: label
+                    for label in dictionary.loc[in_source, "label"]
                 }
-            self._word_lists[canonical] = names
-        return self._word_lists[canonical]
+            self._word_sources[canonical] = names
+        return self._word_sources[canonical]
 
-    def _search_labels(self, label, category, word_list=None,
+    def _search_labels(self, label, category, word_source=None,
                        caller="images_with") -> set[str]:
         """The labels a search for ``label`` or ``category`` matches.
 
@@ -1242,7 +1238,7 @@ class Labels:
         the line that called ``images_with`` or ``trial_mask``. Exactly
         one of ``label`` and ``category`` is given (checked there).
         """
-        names = self._word_list_names(word_list)
+        names = self._word_source_names(word_source)
         if category is not None:
             found = self._labels_under(category)
             if names is not None:
@@ -1259,7 +1255,7 @@ class Labels:
             matched = {lab for lab, name in names.items() if name == label}
         carried = self.metadata["label"].isin(matched).any()
         if not carried and not self._in_dictionary(matched):
-            raise KeyError(self._unknown_label_message(label, word_list))
+            raise KeyError(self._unknown_label_message(label, word_source))
         if self._is_category(label):
             under = self._labels_under(label)
             if names is not None:
@@ -1277,7 +1273,7 @@ class Labels:
             rows = self.metadata[self.metadata["label"] == label]
             author = (
                 f" {label!r} is an author label of the abstract images."
-                if not rows.empty and (rows["source"] == "author").all()
+                if not rows.empty and (rows["labeled_by"] == "author").all()
                 else ""
             )
             warnings.warn(

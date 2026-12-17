@@ -810,9 +810,9 @@ def labels_path(data_dir):
     """CSV of per-stimulus labels, long form.
 
     One row per image x label. Columns:
-    ``image_name``, ``label_idx``, ``label``, ``source``, ``category``,
-    ``share``, ``clicks_good``, ``clicks_bad``, ``noclicks_good``,
-    ``noclicks_bad``.
+    ``image_name``, ``label_rank``, ``label``, ``labeled_by``,
+    ``seen_by``, ``share``, ``clicks_good``, ``clicks_bad``,
+    ``noclicks_good``, ``noclicks_bad``.
     """
     return stimuli_dir_path(data_dir) / "task-images_desc-labels.csv"
 
@@ -820,7 +820,7 @@ def labels_path(data_dir):
 def label_dictionary_path(data_dir):
     """CSV of the label dictionary, one row per label.
 
-    Columns: ``label``, ``source``, ``things_id``, ``mscoco_id``,
+    Columns: ``label``, ``word_source``, ``things_id``, ``mscoco_id``,
     ``things_category``, ``laion_category``, ``n_images``.
     """
     return (
