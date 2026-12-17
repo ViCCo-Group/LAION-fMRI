@@ -1949,7 +1949,7 @@ class _SubjectLabels:
         Parameters
         ----------
         label : str, optional
-            One label, matched exactly; see
+            One label, or a word without its meaning in brackets, as in
             :meth:`laion_fmri.labels.Labels.images_with`.
         category : str, optional
             A category such as ``"dog"``, ``"food"`` or ``"people"``:
