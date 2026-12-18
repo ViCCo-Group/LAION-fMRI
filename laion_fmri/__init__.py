@@ -27,6 +27,7 @@ from laion_fmri.config import dataset_initialize, get_data_dir
 from laion_fmri.discovery import describe, get_rois, get_subjects
 from laion_fmri.embeddings import Embeddings, load_embeddings
 from laion_fmri.group import Group, load_subjects
+from laion_fmri.labels import Labels
 from laion_fmri.segmentations import Segmentations
 from laion_fmri.stimuli import Stimuli, as_displayed_rgb, load_stimuli
 from laion_fmri.subject import Subject, load_subject
@@ -44,6 +45,7 @@ set_data_dir = dataset_initialize
 from laion_fmri.download import (  # noqa: E402
     download_captions,
     download_embeddings,
+    download_labels,
     download_mapping,
     download_segmentations,
     download_stimuli,
@@ -57,6 +59,7 @@ __all__ = [
     "DataNotFoundError",
     "Embeddings",
     "Group",
+    "Labels",
     "LicenseNotAcceptedError",
     "NoMatchingDataError",
     "Segmentations",
@@ -70,6 +73,7 @@ __all__ = [
     "describe",
     "download_captions",
     "download_embeddings",
+    "download_labels",
     "download_mapping",
     "download_segmentations",
     "download_stimuli",

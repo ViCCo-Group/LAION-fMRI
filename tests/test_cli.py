@@ -206,6 +206,19 @@ def test_cli_download_captions(monkeypatch):
     assert called["ok"] is True
 
 
+def test_cli_download_labels(monkeypatch):
+    called = {}
+
+    def fake_download_labels():
+        called["ok"] = True
+
+    monkeypatch.setattr(
+        "laion_fmri.download.download_labels", fake_download_labels,
+    )
+    main(["download-labels"])
+    assert called["ok"] is True
+
+
 def test_cli_download_passes_all_filters_combined(monkeypatch):
     captured = _capture_download(monkeypatch)
     main([
