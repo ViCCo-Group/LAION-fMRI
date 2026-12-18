@@ -1,0 +1,184 @@
+/* LAION-fMRI label finder (stimulus_labels.rst). Theme colours from furo,
+ * so light and dark mode both work. */
+
+.lf-finder {
+    margin: 1rem 0 1.5rem;
+    padding: 0.9rem;
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.5rem;
+    background: var(--color-background-secondary);
+    text-align: left;
+    hyphens: manual;
+}
+
+.lf-finder-input {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0.55rem 0.75rem;
+    font: inherit;
+    font-size: 1rem;
+    color: var(--color-foreground-primary);
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.4rem;
+}
+
+.lf-finder-input:focus {
+    outline: 2px solid var(--color-brand-primary);
+    outline-offset: 1px;
+}
+
+.lf-finder-status:not(:empty) {
+    margin-top: 0.5rem;
+    font-size: 0.85rem;
+    color: var(--color-foreground-muted);
+}
+
+.lf-finder-panes {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.9rem;
+    margin-top: 0.7rem;
+}
+
+.lf-finder-panes[hidden],
+.lf-finder-detail[hidden] {
+    display: none;
+}
+
+@media (max-width: 40em) {
+    .lf-finder-panes {
+        grid-template-columns: 1fr;
+    }
+}
+
+.lf-finder-head {
+    margin-bottom: 0.25rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-foreground-muted);
+}
+
+ul.lf-finder-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.lf-finder-list li {
+    margin: 0;
+}
+
+.lf-finder-gap {
+    margin-top: 0.35rem !important;
+    padding-top: 0.35rem;
+    border-top: 1px dashed var(--color-background-border);
+}
+
+.lf-finder-pick {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.75rem;
+    width: 100%;
+    padding: 0.22rem 0.5rem;
+    font: inherit;
+    font-size: 0.92rem;
+    text-align: left;
+    color: var(--color-foreground-primary);
+    background: none;
+    border: 0;
+    border-radius: 0.3rem;
+    cursor: pointer;
+}
+
+.lf-finder-pick:hover,
+.lf-finder-pick:focus {
+    background: var(--color-background-hover);
+    outline: none;
+}
+
+.lf-finder-pick:focus-visible {
+    outline: 2px solid var(--color-brand-primary);
+}
+
+.lf-finder-pick.lf-finder-on {
+    background: var(--color-background-hover);
+    box-shadow: inset 3px 0 0 var(--color-brand-primary);
+    border-radius: 0 0.3rem 0.3rem 0;
+}
+
+.lf-finder-count {
+    font-size: 0.8rem;
+    color: var(--color-foreground-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.lf-finder-none {
+    padding: 0.22rem 0.5rem;
+    font-size: 0.85rem;
+    color: var(--color-foreground-muted);
+}
+
+.lf-finder-detail {
+    margin-top: 0.8rem;
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--color-background-border);
+}
+
+.lf-finder-name {
+    font-weight: 600;
+    font-size: 1.05rem;
+}
+
+dl.lf-finder-meta {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.15rem 0.8rem;
+    margin: 0.4rem 0 0.6rem;
+    font-size: 0.9rem;
+}
+
+dl.lf-finder-meta dt {
+    color: var(--color-foreground-muted);
+    font-weight: normal;
+}
+
+dl.lf-finder-meta dd {
+    margin: 0;
+}
+
+.lf-finder-codeline {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-top: 0.3rem;
+}
+
+code.lf-finder-code {
+    padding: 0.15rem 0.4rem;
+    font-family: var(--font-stack--monospace);
+    font-size: 0.85rem;
+    white-space: nowrap;
+    overflow-x: auto;
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.3rem;
+}
+
+.lf-finder-copy {
+    padding: 0.15rem 0.55rem;
+    font: inherit;
+    font-size: 0.8rem;
+    color: var(--color-foreground-primary);
+    background: var(--color-background-primary);
+    border: 1px solid var(--color-background-border);
+    border-radius: 0.3rem;
+    cursor: pointer;
+}
+
+.lf-finder-copy:hover {
+    border-color: var(--color-brand-primary);
+}

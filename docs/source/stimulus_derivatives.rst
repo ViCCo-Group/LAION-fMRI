@@ -6,7 +6,8 @@ LAION-fMRI includes dataset-wide files derived from the stimulus images:
 pretrained image embeddings, object segmentations, and natural-language
 captions. They are stored under ``stimuli/`` and use the same
 ``image_name`` keys as the stimulus metadata described in
-:doc:`stimulus_data`.
+:doc:`stimulus_data`. The stimulus labels are stored there too and are
+described in :doc:`stimulus_labels`.
 
 .. code-block:: text
 
@@ -274,7 +275,9 @@ files once the subject files and the full stimulus set are installed.
 Use ``Subject.metadata`` for a concatenated trial table with derived
 ``image_name``, ``stim_idx``, ``unique_or_shared``, and ``dataset``
 columns. The row index of that table is the global trial index accepted
-by ``sub.embeddings``, ``sub.segmentations``, and ``sub.captions``. See
+by ``sub.embeddings``, ``sub.segmentations``, ``sub.captions``, and
+``sub.labels``. ``sub.labels`` needs only the label files and the trial
+tables of the participant (see :doc:`stimulus_labels`). See
 :doc:`glmsingle_betas` for the beta-to-stimulus mapping convention.
 
 .. code-block:: python
@@ -304,3 +307,6 @@ by ``sub.embeddings``, ``sub.segmentations``, and ``sub.captions``. See
    # Captions for the stimulus shown on this trial:
    human = sub.captions.human(trial)
    ai = sub.captions.ai(trial)  # None for unique-image and OOD trials
+
+   # Labels of the stimulus shown on this trial:
+   labels = sub.labels.list(trial)  # ['odometer', 'speedometer', ...]

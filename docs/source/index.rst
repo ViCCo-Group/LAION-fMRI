@@ -181,6 +181,7 @@ Getting Started
 
    stimulus_data
    stimulus_derivatives
+   stimulus_labels
    train_test_splits
 
 .. toctree::

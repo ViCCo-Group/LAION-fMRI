@@ -63,6 +63,70 @@ The full accessor grammar - categories, mask combinations, surface
 ROIs, streaming mode for memory-tight machines - is in
 :doc:`laion_fmri_package/load`.
 
+Select trials by image labels
+=============================
+
+Every stimulus image has 5 to 15 ranked labels that name what it shows.
+
+.. code-block:: bash
+
+   laion-fmri download-labels
+
+You can look up the labels of an image, top ranked first.
+
+.. code-block:: python
+
+   from laion_fmri import Labels
+
+   labels = Labels()
+   labels.list("shared_12rep_LAION_cluster_1006_i0.jpg")
+   # ['gravestone', 'cemetery', 'grass', 'tree', 'number', 'text',
+   #  'inscription', 'tree trunk', 'stone wall']
+
+Now we want to find the images that carry a certain label, depending on
+its prominence in the image. Each search returns a list of image names.
+With ``max_rank=1``, we keep only the images where the label is in first
+position (i.e., the label most raters saw). Then, ``category=`` also
+finds the labels of the superordinate category, such as
+``category="dog"`` finds all ``dog`` labels, but also all dog breeds and
+the label ``puppy``. Some labels are also superordinate categories. A
+warning when searching for the label ``dog`` informs you about ``dog``
+also being a category, in case you are interested in the category
+``dog``, including all its instances.
+
+.. code-block:: python
+
+   puppies = labels.images_with("puppy")               # 52 image names
+   dogs = labels.images_with("dog")                    # 428 image names
+   dogs_first = labels.images_with("dog", max_rank=1)  # 167 image names
+   all_dogs = labels.images_with(category="dog")       # 440 image names
+
+To select the betas of the trials whose image carries a label, you can
+work with a mask. The mask holds one value per trial, ``True`` where the
+image of the trial carries the label (here any label of the category
+``dog``) and ``False`` otherwise. Without ``session=``, the mask covers
+all trials of the participant, across all sessions.
+
+.. code-block:: python
+
+   mask = sub.labels.trial_mask(category="dog")
+   len(mask)   # 31856, one value per trial of all sessions
+   mask.sum()  # 464, the trials that showed a dog
+
+With ``session=``, the mask covers only the trials of that session, in
+the same order as the betas of that session. ``betas[mask]`` then keeps
+the betas of the matching trials, here from the ses-01 betas loaded
+above.
+
+.. code-block:: python
+
+   mask = sub.labels.trial_mask(category="dog", session="ses-01")
+   len(mask)                # 1044, one value per trial of ses-01
+   dog_betas = betas[mask]  # (13, n_voxels), the 13 dog trials of ses-01
+
+:doc:`stimulus_labels` has the label finder, all filters and more
+examples.
+
 Get the stimulus images
 =======================
 
@@ -104,6 +168,7 @@ Next Steps
 * :doc:`glmsingle_betas` - details on the beta estimates and noise ceilings
 * :doc:`stimulus_data` - stimulus set, image metadata, and image access
 * :doc:`stimulus_derivatives` - embeddings, captions, and segmentations
+* :doc:`stimulus_labels` - labels of every image, label search, and trial masks
 * :doc:`train_test_splits` - predefined train/test partitions
 * :doc:`laion_fmri_package/load` - full ``Subject`` API reference
 * :doc:`faq` - common questions

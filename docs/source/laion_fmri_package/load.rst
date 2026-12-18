@@ -336,8 +336,8 @@ Per-trial stimulus access
 
 For most analyses you don't want to talk to the stimulus set directly;
 you want, *for the trials this subject saw*, the images,
-embeddings, captions, or segmentation masks aligned to the betas. The
-``Subject`` exposes those four modalities as namespaces, each keyed by
+embeddings, captions, segmentation masks, or labels aligned to the betas.
+The ``Subject`` exposes those five modalities as namespaces, each keyed by
 **global trial index** (a row of :attr:`Subject.metadata`):
 
 .. code-block:: python
@@ -366,6 +366,9 @@ embeddings, captions, or segmentation masks aligned to the betas. The
    sub.segmentations.get(42, "hand")           # (1000, 1000) uint8 mask
 
    sub.captions.list(42)                       # all captions for trial 42's image
+
+   sub.labels.list(42)                         # labels of trial 42's image
+   sub.labels.trial_mask("dog")                # True/False per trial
 
 The bulk methods (``.all(...)`` / ``.array(...)``) preserve trial order,
 so the rows of ``sub.embeddings.all("CLIP")`` line up one-to-one with
@@ -410,6 +413,10 @@ The ``sub.segmentations`` API is **safe to call on every trial**:
 ``has_image(trial)`` returns ``False`` and ``nouns(trial)`` returns
 ``[]`` for unique-image trials, so loops across the full trial table
 need no special-casing.
+
+``sub.labels`` needs only the label files and the trial tables, and its
+``trial_mask`` selects betas by label or category. See
+:doc:`/stimulus_labels`.
 
 PyTorch users get the same per-trial access lazily via
 :meth:`~laion_fmri.subject.Subject.to_torch_dataset`.
@@ -463,6 +470,11 @@ subject's trial ordering, e.g. computing similarity matrices on all
        "shared_12rep_LAION_cluster_1003_i0.jpg",
    )                                          # pandas DataFrame
 
+   # ── Labels (rank order) ─────────────────────────────────────
+   stim.labels.list(
+       "shared_12rep_LAION_cluster_1003_i0.jpg",
+   )                                          # ['nail art', 'hand', ...]
+
 Files are opened lazily: touching ``stim.embeddings`` does not open
 the embedding HDF5 until you actually look up a vector. The
 modality-specific HDF5 files are independent downloads:
@@ -482,9 +494,12 @@ modality-specific HDF5 files are independent downloads:
    # Captions (public, CC0):
    laion_fmri.download_captions()
 
+   # Labels (public, CC0, ~16 MB):
+   laion_fmri.download_labels()
+
 CLI equivalents: ``laion-fmri download-stimuli``,
 ``laion-fmri download-embeddings``, ``laion-fmri download-segmentations``,
-``laion-fmri download-captions``.
+``laion-fmri download-captions``, ``laion-fmri download-labels``.
 
 .. note::
 
@@ -499,6 +514,10 @@ CLI equivalents: ``laion-fmri download-stimuli``,
    provided for shared non-OOD images only, so
    ``stim.captions.ai(name)`` and ``sub.captions.ai(trial)`` return
    ``None`` for unique-image and OOD trials.
+
+   Labels cover every stimulus image. ``stim.labels`` is the same reader
+   as ``laion_fmri.Labels()``, which needs no stimulus images (see
+   :doc:`/stimulus_labels`).
 
 See :doc:`/stimulus_data` for the per-model embedding details
 (feature dimensions, normalization, exact model identifiers) and a

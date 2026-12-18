@@ -12,8 +12,9 @@ Files on disk:
 
    stimuli/
      task-images_desc-labels.csv
+     task-images_desc-labeldictionary.csv
 
-The CSV is long-form (one row per image x label). Its rows follow the
+The labels CSV is long-form (one row per image x label). Its rows follow the
 order of ``task-images_metadata.csv`` (the stimulus HDF5 order), and the
 labels of one image are in consecutive rows. Columns:
 
@@ -26,17 +27,17 @@ labels of one image are in consecutive rows. Columns:
                        ``"rater"`` or ``"author"``.
 ``seen_by``            How many raters saw the label: ``"seen by most"``,
                        ``"seen by half"``, ``"seen by few"`` or
-                       ``"seen by none"``. Missing for author labels.
+                       ``"seen by none"``.
 ``share``              Share of raters who clicked the label, in percent.
-                       Missing for author labels.
-``clicks_good``,       Clicks and non-clicks of raters classed good or
-``clicks_bad``,        bad. Missing for author labels.
-``noclicks_good``,
-``noclicks_bad``
+``clicks_good``        Clicks of raters classed good.
+``clicks_bad``         Clicks of raters classed bad.
+``noclicks_good``      Raters classed good who did not click the label.
+``noclicks_bad``       Raters classed bad who did not click the label.
 =====================  ======================================================
 
-Author labels were written by the dataset authors for the 113 abstract
-images and were not rated, so their rating columns are missing.
+Abstract labels, the labels of the 113 abstract images, were written by
+the dataset authors (labeled by ``"author"``) and were not rated, so
+their rating columns (``seen_by`` to ``noclicks_bad``) are missing.
 
 The label dictionary (``stimuli/task-images_desc-labeldictionary.csv``,
 one row per label) says which categories each label belongs to
@@ -73,7 +74,7 @@ any label of a person or a group of people:
 Word sources: the dictionary says which word sources each label comes
 from (``word_source``): THINGS (``"THINGS"``), MS-COCO (``"MSCOCO"``),
 the LAION captions (``"LAION"``), entries typed by raters (``"rater"``)
-and the author labels (``"author"``). ``word_source=`` keeps only the
+and the abstract labels (``"author"``). ``word_source=`` keeps only the
 labels of one source. With ``"THINGS"`` or ``"MSCOCO"`` it also names
 every label by its id in that database, both in results and in a label
 you search for: ``"baby walker"`` is ``"walker2"`` in THINGS and
@@ -121,7 +122,7 @@ from laion_fmri.config import get_data_dir
 #: stay labels instead of turning into numbers or missing values.
 _TEXT_COLUMNS = ("image_name", "label", "labeled_by", "seen_by")
 
-#: Rating columns: whole numbers, missing for author labels.
+#: Rating columns: whole numbers, missing for abstract labels.
 _COUNT_COLUMNS = (
     "share", "clicks_good", "clicks_bad", "noclicks_good", "noclicks_bad",
 )
@@ -226,8 +227,8 @@ _MISFILED_EXCLUSIONS = {
     "hair tool": {"brush (tool)"},
 }
 
-#: Labels a category search leaves out, chosen by hand: searching the
-#: category on the left never returns the labels on the right, and
+#: Labels a category search leaves out, chosen by hand. Searching a
+#: category never returns the labels listed under it here, and
 #: :meth:`Labels.categories_of` does not name that category for them.
 #: With the current dictionary file this matters where the nesting joins
 #: two meanings of one word (``pet`` would reach the tiger through
@@ -236,6 +237,8 @@ _MISFILED_EXCLUSIONS = {
 #: word (``keyboard (computer)`` under ``musical instrument``); on the
 #: current file they change nothing. The dictionary itself
 #: (:attr:`Labels.dictionary`) stays as the file.
+#:
+#: :meta hide-value:
 CATEGORY_EXCLUSIONS = {
     category: frozenset(
         _NESTING_EXCLUSIONS.get(category, set())
@@ -246,13 +249,13 @@ CATEGORY_EXCLUSIONS = {
     )
 }
 
-#: Datasets the images come from, for ``dataset=``: the ``dataset``
-#: column of ``task-images_metadata.csv``. Image names write
+#: Datasets the images come from, for ``dataset=``, as in the
+#: ``dataset`` column of ``task-images_metadata.csv``. Image names write
 #: ``THINGSplus`` as ``THINGS+``.
 DATASETS = ("LAION", "THINGS", "THINGSplus", "NSD", "OOD")
 
-#: Values of ``abstract=``: leave the abstract images out (the default),
-#: take only them, or take every image.
+#: Values of ``abstract=``, which leave the abstract images out (the
+#: default), take only them, or take every image.
 ABSTRACT_MODES = ("exclude", "only", "include")
 
 # Release image names: "shared_" or "unique_", for shared images the
@@ -263,7 +266,7 @@ _IMAGE_NAME = re.compile(
 _DATASET_NAMES = {d.casefold(): d for d in DATASETS}
 _DATASET_NAMES["things+"] = "THINGSplus"
 
-# Author labels of the abstract images that use an everyday word in a
+# Abstract labels that use an everyday word in a
 # shape sense: "pie" names the wedges of the Kanizsa figure, "band" a
 # stripe. Category searches skip these rows, so category="food" does not
 # reach a Kanizsa figure. The same words on other images, and exact
@@ -415,7 +418,7 @@ def _check_filters(min_seen_by, max_rank, word_source):
 def _filter_rows(rows, min_seen_by=None, max_rank=None):
     """Keep the label rows that pass ``min_seen_by`` and ``max_rank``.
 
-    Labels without a rating (the author labels of the abstract images)
+    Labels without a rating (the abstract labels)
     pass every ``min_seen_by`` value. ``max_rank`` compares against
     ``label_rank``, the rank in the file.
     """
@@ -582,7 +585,7 @@ class Labels:
         min_seen_by : {"most", "half", "few", "none"}, optional
             Keep only labels rated at least this surely: ``"half"`` keeps
             ``"seen by most"`` and ``"seen by half"``. The full text
-            (``"seen by half"``) works too. Author labels (abstract
+            (``"seen by half"``) works too. Abstract labels (abstract
             images, not rated) are always kept. ``None`` (default) keeps
             every label, including ``"seen by none"``.
         max_rank : int, optional
@@ -715,7 +718,7 @@ class Labels:
             image.
         min_seen_by : {"most", "half", "few", "none"}, optional
             Count the image only if a matching label is rated at least
-            this surely on it; see :meth:`get`. Author labels always
+            this surely on it; see :meth:`get`. Abstract labels always
             count.
         max_rank : int, optional
             Count the image only if a matching label has ``label_rank <=
@@ -993,9 +996,10 @@ class Labels:
 
         THINGS categories first, then LAION ones, in file order. Only
         the direct categories: ``"chihuahua (dog)"`` gives ``["dog"]``,
-        not also ``"animal"``. Empty for labels without a category (e.g. the
-        author labels). A category whose search leaves the label out
-        (:data:`CATEGORY_EXCLUSIONS`) is not named. With the current
+        not also ``"animal"``. Empty for a label without a category
+        (the current dictionary has none). A category whose search
+        leaves the label out (:data:`CATEGORY_EXCLUSIONS`) is not
+        named. With the current
         dictionary file that never happens; with an earlier file
         ``"keyboard (computer)"`` gives ``[]``, not
         ``["musical instrument"]``.
