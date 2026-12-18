@@ -46,8 +46,7 @@ category can itself be a label with categories of its own, so
 categories nest: ``"food"`` holds ``"fruit"``, which holds ``"apple"``.
 Searching by category follows this nesting all the way down.
 
-The labels are public and do not need the stimulus images: read them
-with :class:`Labels` directly. With the images downloaded, the same
+Read the labels with :class:`Labels`. With the images downloaded, the same
 reader is also ``stim.labels`` on the :class:`~laion_fmri.Stimuli` hub,
 which the examples below use:
 
@@ -350,6 +349,16 @@ def _plain(value):
     return str(value) if isinstance(value, str) else value
 
 
+def _bracket_forms(labels) -> dict[str, list[str]]:
+    """``{word: labels that spell it with a meaning in brackets}``, e.g.
+    ``{"bat": ["bat (animal)", "bat (baseball bat)"]}``. Sorted."""
+    forms: dict[str, list[str]] = {}
+    for name in labels:
+        if isinstance(name, str) and name.endswith(")") and " (" in name:
+            forms.setdefault(name.split(" (", 1)[0], []).append(name)
+    return {word: sorted(found) for word, found in forms.items()}
+
+
 def _close_matches(query, known, n=5):
     """Close matches of ``query`` in ``known``.
 
@@ -485,6 +494,24 @@ def _read_dictionary_csv(path: Path) -> pd.DataFrame:
     return df
 
 
+class LabelHint(UserWarning):
+    """A hint from a label search, such as the meanings a word finds.
+
+    The searches of :class:`Labels` and ``sub.labels`` give it when a word
+    finds several labels (``"water"``), when a label is also a category
+    (``"dog"``), or when a search finds nothing only because the abstract
+    images are left out. It is a :class:`UserWarning`, so Python shows
+    the same hint from the same line of code only once. To turn the hints
+    off, wrap the code in ``warnings.catch_warnings()`` with
+    ``warnings.simplefilter("ignore", LabelHint)``.
+
+    >>> import warnings
+    >>> with warnings.catch_warnings():
+    ...     warnings.simplefilter("ignore", laion_fmri.LabelHint)
+    ...     dogs = labels.images_with("dog")
+    """
+
+
 class Labels:
     """Lazy reader for the per-stimulus labels CSV.
 
@@ -501,8 +528,7 @@ class Labels:
     ------
     FileNotFoundError
         If ``stimuli/task-images_desc-labels.csv`` is not present.
-        Labels are a public stimulus-side metadata file; run
-        ``laion-fmri download-labels`` to fetch them.
+        Run ``laion-fmri download-labels`` to fetch it.
     """
 
     def __init__(self, data_dir=None):
@@ -527,6 +553,7 @@ class Labels:
         self._members: dict[str, list[str]] | None = None
         self._word_sources: dict[str, dict[str, str]] = {}
         self._twins: dict[str, list[str]] | None = None
+        self._dict_twins: dict[str, list[str]] | None = None
         self._subsets: pd.DataFrame | None = None
 
     # ── shape / inventory ─────────────────────────────────────
@@ -694,8 +721,12 @@ class Labels:
         Parameters
         ----------
         label : str, optional
-            One label, matched exactly (labels are lowercase, e.g.
-            ``"dog"`` or ``"bat (animal)"``).
+            One label (labels are lowercase), e.g. ``"dog"`` or
+            ``"bat (animal)"``. A word without its meaning in brackets
+            also finds the labels that spell it with one, so
+            ``"chihuahua"`` finds ``"chihuahua (dog)"``, and ``"water"``
+            finds both ``"water (body of water)"`` and
+            ``"water (drinkable)"``, with a hint that names them.
         category : str, optional
             A category from the label dictionary, e.g. ``"dog"``,
             ``"food"`` or ``"people"``. Matches the category word itself
@@ -742,7 +773,8 @@ class Labels:
         ------
         KeyError
             If ``label`` is neither on an image nor in the label
-            dictionary, or ``category`` is not a category. The message
+            dictionary, and no label spells it with a meaning in
+            brackets, or ``category`` is not a category. The message
             names close matches.
         TypeError
             If both ``label`` and ``category`` are given, the one given
@@ -761,14 +793,17 @@ class Labels:
 
         Warns
         -----
-        UserWarning
-            If ``label`` is also a category: the search uses the label
-            only, and the warning points to ``category=``. Also, without
-            ``word_source``, if other labels spell the same word with a
-            meaning in brackets (``"orange"`` and ``"orange (fruit)"``):
-            the search uses ``label`` as written, and the warning names
-            the others. Also if the result is empty only because the
-            abstract images are left out.
+        LabelHint
+            If ``label`` is also a category, the search does not find
+            the labels under it (``"dog"`` does not find ``"puppy"``),
+            and the warning points to ``category=``.
+            Also if ``label`` finds several labels because they spell it
+            with a meaning in brackets (``"water"``, or ``"star"`` with
+            ``"star (shape)"`` and ``"star (sky)"``), or if it is also the
+            THINGS or MS-COCO name of another label (``"mouse"`` and
+            ``"computer mouse"``). The warning names the labels. Also if
+            the result is empty only because the abstract images are
+            left out.
 
         Examples
         --------
@@ -811,7 +846,8 @@ class Labels:
                     f"category, e.g. {caller}('dog', min_seen_by='most')."
                 )
             return keep.index[keep.to_numpy()].tolist()
-        wanted = self._search_labels(label, category, word_source, caller)
+        wanted = self._search_labels(label, category, word_source, caller,
+                                     abstract)
         meta = self.metadata
         rows = meta[meta["label"].isin(wanted)]
         if category is not None:
@@ -828,7 +864,7 @@ class Labels:
                     f"{caller} found no image: {what} matches only "
                     "abstract images, which are left out by default. Use "
                     "abstract='include' to add them, or abstract='only'.",
-                    UserWarning,
+                    LabelHint,
                     stacklevel=3,  # the caller of images_with / trial_mask
                 )
         rows = rows[inside]
@@ -921,7 +957,7 @@ class Labels:
 
         Warns
         -----
-        UserWarning
+        LabelHint
             If the result is empty only because the abstract images are
             left out.
 
@@ -958,7 +994,7 @@ class Labels:
                 f"find found no label: labels containing {text!r} are "
                 "only on abstract images, which are left out by default. "
                 "Use abstract='include' to add them, or abstract='only'.",
-                UserWarning,
+                LabelHint,
                 stacklevel=2,
             )
         return found
@@ -1004,18 +1040,33 @@ class Labels:
         ``"keyboard (computer)"`` gives ``[]``, not
         ``["musical instrument"]``.
 
+        A word without its meaning in brackets gives the categories of
+        every label that spells it with one, each category once, so
+        ``"chihuahua"`` gives ``["dog"]``. For several such labels
+        (``"bow"``), or a label and such labels (``"star"``), it gives a
+        hint that names them.
+
         >>> stim.labels.categories_of("dog")
         ['animal', 'pet', 'domestic animal']
 
         Raises
         ------
         KeyError
-            If ``label`` is not in the dictionary. The message names
+            If ``label`` is not in the dictionary and no label there
+            spells it with a meaning in brackets. The message names
             close matches.
         TypeError
             If ``label`` is not a string.
         FileNotFoundError
             If the label dictionary file is missing.
+
+        Warns
+        -----
+        LabelHint
+            If the categories come from several labels that spell
+            ``label`` with a meaning in brackets, or from ``label`` and
+            such labels. Also if such a word is the THINGS or MS-COCO
+            name of another label (``"mouse"`` and ``"computer mouse"``).
         """
         label = _plain(label)
         if not isinstance(label, str):
@@ -1024,11 +1075,29 @@ class Labels:
             )
         dictionary = self._load_dictionary()
         rows = dictionary[dictionary["label"] == label]
-        if rows.empty:
+        senses = self._dictionary_spelled_out(label)
+        if rows.empty and not senses:
             close = _close_matches(label, dictionary["label"].tolist())
             hint = f" Close matches: {close}." if close else ""
             raise KeyError(f"No label {label!r} in the dictionary.{hint}")
-        row = rows.iloc[0]
+        if not senses:
+            return self._direct_categories(rows.iloc[0])
+        names = ([label] if not rows.empty else []) + senses
+        found: list[str] = []
+        for name in names:
+            row = dictionary[dictionary["label"] == name].iloc[0]
+            for cat in self._direct_categories(row):
+                if cat not in found:
+                    found.append(cat)
+        note = self._categories_note(label, names, senses)
+        if note:
+            warnings.warn(note, LabelHint, stacklevel=2)
+        return found
+
+    @staticmethod
+    def _direct_categories(row) -> list[str]:
+        """The categories of one dictionary row, as :meth:`categories_of`
+        gives them for a label."""
         found: list[str] = []
         for column in _CATEGORY_COLUMNS:
             cats = row[column]
@@ -1036,8 +1105,32 @@ class Labels:
                 found += [c.strip() for c in cats.split(";") if c.strip()]
         return [
             c for c in found
-            if label not in CATEGORY_EXCLUSIONS.get(c, frozenset())
+            if row["label"] not in CATEGORY_EXCLUSIONS.get(c, frozenset())
         ]
+
+    def _categories_note(self, label, names, senses) -> str:
+        """The warning text of :meth:`categories_of` for a word that
+        labels spell with a meaning in brackets, or ``""`` for none."""
+        if label in names:
+            text = (
+                f"These are the categories of the label {label!r} and of "
+                "all labels that spell it with a meaning in brackets, "
+                f"{senses}. For the categories of one label only, spell it "
+                f"in full, e.g. categories_of({senses[0]!r})."
+            )
+        elif len(senses) > 1:
+            text = (
+                f"{label!r} has several meanings, and these are the "
+                f"categories of all of them, the labels {senses}. For the "
+                "categories of one meaning only, spell it in full, e.g. "
+                f"categories_of({senses[0]!r})."
+            )
+        else:
+            text = ""
+        other = self._other_name_note(label, set(names), "categories_of")
+        if other and not text:
+            text = f"This search finds the label {senses[0]!r}."
+        return text + other
 
     def members(
         self, category: str, *, word_source: str | None = None,
@@ -1171,6 +1264,18 @@ class Labels:
                     "word source."
                 )
             known = sorted(set(names.values()))
+            forms = (self._spelled_out(label)
+                     if canonical not in _ID_COLUMNS else [])
+            if len(forms) == 1:
+                message += (
+                    f" {forms[0]!r} spells it with a meaning in brackets, "
+                    f"but is not in the {canonical} word source."
+                )
+            elif forms:
+                message += (
+                    f" The labels {forms} spell it with a meaning in "
+                    f"brackets, but are not in the {canonical} word source."
+                )
         is_category = self._is_category(label)
         if is_category:
             message += (
@@ -1181,7 +1286,11 @@ class Labels:
         if close:
             message += f" Close matches: {close}."
         elif not is_category and canonical is None:
-            message += " Labels are lowercase and matched exactly."
+            message += (
+                " Labels are lowercase. A word without its meaning in "
+                "brackets also works, e.g. 'chihuahua' finds "
+                "'chihuahua (dog)'."
+            )
         return message
 
     def _id_hint(self, label: str) -> str:
@@ -1231,7 +1340,7 @@ class Labels:
         return self._word_sources[canonical]
 
     def _search_labels(self, label, category, word_source=None,
-                       caller="images_with") -> set[str]:
+                       caller="images_with", abstract="exclude") -> set[str]:
         """The labels a search for ``label`` or ``category`` matches.
 
         Called by :meth:`_find_images`; its warnings use stacklevel 4,
@@ -1248,43 +1357,125 @@ class Labels:
             raise TypeError(
                 f"label must be one label (a string); got {label!r}."
             )
-        if names is None:
-            matched = {label}
-        else:
+        by_name = _check_word_source(word_source) in _ID_COLUMNS
+        if names is not None and by_name:
             # A THINGS or MS-COCO name can stand for several labels.
             matched = {lab for lab, name in names.items() if name == label}
+            senses = []
+        else:
+            # The word also finds the labels that spell it with a meaning
+            # in brackets: "chihuahua" -> "chihuahua (dog)".
+            senses = self._spelled_out(label)
+            if names is None:
+                plain = (self.metadata["label"].eq(label).any()
+                         or self._in_dictionary({label}))
+            else:
+                plain = label in names
+                senses = [s for s in senses if s in names]
+            matched = ({label} if plain else set()) | set(senses)
         carried = self.metadata["label"].isin(matched).any()
         if not carried and not self._in_dictionary(matched):
             raise KeyError(self._unknown_label_message(label, word_source))
+        note = self._search_note(label, matched, senses, names, caller,
+                                 abstract)
+        if note:
+            warnings.warn(
+                note,
+                LabelHint,
+                stacklevel=4,  # the caller of images_with / trial_mask
+            )
+        return matched
+
+    def _search_note(self, label, matched, senses, names, caller,
+                     abstract="exclude") -> str:
+        """The warning text of a label search, or ``""`` for none.
+
+        ``senses`` are the labels that spell ``label`` with a meaning in
+        brackets and that the search uses. A search gives one warning at
+        most. The sentence on the abstract images that the search leaves
+        out comes only with the default ``abstract="exclude"``.
+        """
+        ordered = ([label] if label in matched else []) + list(senses)
         if self._is_category(label):
             under = self._labels_under(label)
             if names is not None:
                 under = {lab for lab in under if lab in names}
             n_under = len(under - matched)
-            warnings.warn(
+            text = (
                 f"{label!r} is also a category with {n_under} label(s) "
-                f"under it. This search uses the label {label!r} only. "
-                f"Use category={label!r} to include the labels under it.",
-                UserWarning,
-                stacklevel=4,  # the caller of images_with / trial_mask
+                "under it. "
             )
-        twins = self._spelled_out(label) if names is None else []
-        if twins:
+            if not senses:
+                return text + (
+                    f"This search uses the label {label!r} only. Use "
+                    f"category={label!r} to include the labels under it."
+                )
+            uses = (f"the label {ordered[0]!r}" if len(ordered) == 1
+                    else f"the labels {ordered}")
+            text += (
+                f"This search uses only {uses}. Use category={label!r} to "
+                "include the labels under it"
+            )
+            if len(ordered) > 1:
+                text += (
+                    f", or spell one label in full, e.g. "
+                    f"{caller}({senses[0]!r})"
+                )
+            return text + "."
+        if not senses:
+            return ""
+        if label in matched:
+            text = (
+                f"This search finds the label {label!r} and all labels "
+                f"that spell it with a meaning in brackets, {senses}."
+            )
             rows = self.metadata[self.metadata["label"] == label]
-            author = (
-                f" {label!r} is an author label of the abstract images."
-                if not rows.empty and (rows["labeled_by"] == "author").all()
-                else ""
+            if (abstract == "exclude" and not rows.empty
+                    and (rows["labeled_by"] == "author").all()):
+                text += (
+                    f" {label!r} itself is an author label of the abstract "
+                    f"images, which {caller} leaves out unless "
+                    "abstract='include' or abstract='only'."
+                )
+            text += (
+                " To search one label only, spell it in full, e.g. "
+                f"{caller}({senses[0]!r})."
             )
-            warnings.warn(
-                f"This search uses the label {label!r} as written.{author} "
-                f"Other labels spell the word with a meaning in brackets: "
-                f"{twins}. If you meant one of them, spell it in full, "
-                f"e.g. {caller}({twins[0]!r}).",
-                UserWarning,
-                stacklevel=4,  # the caller of images_with / trial_mask
+        elif len(senses) > 1:
+            text = (
+                f"{label!r} has several meanings, and this search finds all "
+                f"of them, the labels {senses}. To search one meaning only, "
+                f"spell it in full, e.g. {caller}({senses[0]!r})."
             )
-        return matched
+        else:
+            text = ""
+        other = self._other_name_note(label, matched, caller)
+        if other and not text:
+            text = f"This search finds the label {senses[0]!r}."
+        return text + other
+
+    def _other_name_note(self, label, matched, caller) -> str:
+        """Sentences for a word that is also the THINGS or MS-COCO name of
+        labels outside ``matched`` (``"mouse"`` and ``"computer mouse"``),
+        each starting with a space, or ``""``."""
+        if not self._dict_path.exists():
+            return ""
+        note, others = "", []
+        for word_source in _ID_COLUMNS:
+            names = self._word_source_names(word_source)
+            owners = sorted(
+                lab for lab, name in names.items()
+                if name == label and lab not in matched
+            )
+            if owners:
+                what = (f"the label {owners[0]!r}" if len(owners) == 1
+                        else f"the labels {owners}")
+                note += f" {label!r} is also the {word_source} name of {what}."
+                others += owners
+        if others:
+            which = "that one" if len(others) == 1 else "one of them"
+            note += f" If you meant {which}, search {caller}({others[0]!r})."
+        return note
 
     def _in_dictionary(self, labels) -> bool:
         """True if one of ``labels`` is in the dictionary (file present)."""
@@ -1296,12 +1487,16 @@ class Labels:
         """Labels on images that spell ``label`` with a meaning in
         brackets: ``"orange"`` → ``["orange (fruit)"]``. Sorted."""
         if self._twins is None:
-            twins: dict[str, list[str]] = {}
-            for name in pd.unique(self.metadata["label"]):
-                if name.endswith(")") and " (" in name:
-                    twins.setdefault(name.split(" (", 1)[0], []).append(name)
-            self._twins = {k: sorted(v) for k, v in twins.items()}
+            self._twins = _bracket_forms(pd.unique(self.metadata["label"]))
         return self._twins.get(label, [])
+
+    def _dictionary_spelled_out(self, label) -> list[str]:
+        """As :meth:`_spelled_out`, from the labels of the dictionary."""
+        if self._dict_twins is None:
+            self._dict_twins = _bracket_forms(
+                self._load_dictionary()["label"]
+            )
+        return self._dict_twins.get(label, [])
 
     # ── internals ─────────────────────────────────────────────
 

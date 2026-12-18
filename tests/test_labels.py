@@ -345,20 +345,42 @@ def test_images_with_matches_exactly(search_labels):
         search_labels.images_with("dogs ")
 
 
-def test_images_with_hint_lists_qualified_labels_first(tmp_path):
+def _bat_labels(tmp_path):
     _write_labels(tmp_path, SEARCH_CSV.replace(
         "stim_001,2,ball,", "stim_001,2,bat (animal),",
     ).replace("stim_000,1,cat,", "stim_000,1,bat (baseball),"))
-    labels = Labels(data_dir=tmp_path)
+    return Labels(data_dir=tmp_path)
+
+
+def test_images_with_hint_lists_qualified_labels_first(tmp_path):
+    labels = _bat_labels(tmp_path)
     with pytest.raises(KeyError) as info:
-        labels.images_with("bat")
+        labels.images_with("Bat")   # upper case is not a label
     message = str(info.value)
     assert "Close matches: ['bat (animal)', 'bat (baseball)'" in message
 
 
+def test_word_finds_its_labels_with_brackets_without_dictionary(tmp_path):
+    labels = _bat_labels(tmp_path)
+    with pytest.warns(UserWarning) as record:
+        found = labels.images_with("bat")
+    assert found == ["stim_000", "stim_001"]   # rank 1, then rank 2
+    assert len(record) == 1
+    assert str(record[0].message) == (
+        "'bat' has several meanings, and this search finds all of them, "
+        "the labels ['bat (animal)', 'bat (baseball)']. To search one "
+        "meaning only, spell it in full, e.g. images_with('bat (animal)')."
+    )
+    assert Path(record[0].filename).name == "test_labels.py"
+
+
 def test_images_with_unknown_label_without_matches(search_labels):
-    with pytest.raises(KeyError, match="lowercase and matched exactly"):
+    with pytest.raises(KeyError) as info:
         search_labels.images_with("xylophone")
+    assert info.value.args[0].endswith(
+        "Labels are lowercase. A word without its meaning in brackets "
+        "also works, e.g. 'chihuahua' finds 'chihuahua (dog)'."
+    )
 
 
 def test_images_with_needs_one_string(search_labels):
@@ -774,14 +796,15 @@ def test_get_with_word_source_adds_the_id_column(ws_labels):
 @pytest.mark.parametrize("label, word_source, expected", [
     ("walker2", "THINGS", ["stim_000"]),
     ("cooker", "THINGS", ["stim_002", "stim_000"]),    # cooker + crock pot
-    ("arrow", None, ["stim_000"]),                     # our label (sign)
+    ("arrow", None, ["stim_001", "stim_000"]),         # sign + weapon
+    ("arrow", "LAION", ["stim_000"]),                  # our label (sign)
     ("arrow", "THINGS", ["stim_001"]),                 # THINGS arrow
     ("bicycle", "MSCOCO", ["stim_001"]),
     ("crock pot", "LAION", ["stim_002", "stim_000"]),
     ("selfie", "rater", ["stim_002"]),
 ])
-# Plain "arrow" warns that "arrow (weapon)" exists (tested further down).
-@pytest.mark.filterwarnings("ignore:This search uses the label")
+# Plain "arrow" also finds "arrow (weapon)" and warns (tested further down).
+@pytest.mark.filterwarnings("ignore:This search finds the label")
 def test_images_with_word_source(ws_labels, label, word_source, expected):
     assert ws_labels.images_with(label, word_source=word_source) == expected
 
@@ -1535,15 +1558,35 @@ def sibling_labels(tmp_path):
     return Labels(data_dir=tmp_path)
 
 
-def test_plain_label_with_spelled_out_twins_warns(sibling_labels):
-    with pytest.warns(UserWarning, match=r"'orange \(fruit\)'") as record:
-        assert sibling_labels.images_with("orange",
-                                          abstract="include") == ["stim_000"]
-    message = str(record[0].message)
-    assert "author label" in message
-    assert Path(record[0].filename).name == "test_labels.py"
-    with pytest.warns(UserWarning, match=r"'star \(sky\)'"):
-        sibling_labels.images_with("star", abstract="include")
+def test_plain_label_also_finds_its_labels_with_brackets(sibling_labels):
+    with pytest.warns(UserWarning) as record:
+        assert sibling_labels.images_with(
+            "orange", abstract="include",
+        ) == ["stim_000", "stim_001"]
+    # abstract= is given: no sentence on the abstract images left out.
+    assert _one_warning(record) == (
+        "This search finds the label 'orange' and all labels that spell it "
+        "with a meaning in brackets, ['orange (fruit)']. To search one "
+        "label only, spell it in full, e.g. images_with('orange (fruit)')."
+    )
+    # By default the abstract images are left out: the sense remains.
+    with pytest.warns(UserWarning) as record:
+        assert sibling_labels.images_with("orange") == ["stim_001"]
+    assert _one_warning(record) == (
+        "This search finds the label 'orange' and all labels that spell it "
+        "with a meaning in brackets, ['orange (fruit)']. 'orange' itself "
+        "is an author label of the abstract images, which images_with "
+        "leaves out unless abstract='include' or abstract='only'. To "
+        "search one label only, spell it in full, e.g. "
+        "images_with('orange (fruit)')."
+    )
+    with pytest.warns(UserWarning, match=r"\['star \(sky\)'\]"):
+        assert sibling_labels.images_with("star") == ["stim_002"]
+    with pytest.warns(UserWarning) as record:
+        assert sibling_labels.images_with(
+            "star", abstract="only",
+        ) == ["stim_000"]
+    assert "author label" not in _one_warning(record)
 
 
 def test_spelled_out_labels_and_other_searches_do_not_warn(sibling_labels):
@@ -1556,6 +1599,225 @@ def test_spelled_out_labels_and_other_searches_do_not_warn(sibling_labels):
         assert sibling_labels.images_with(
             "orange", word_source="THINGS",
         ) == ["stim_001"]
+        # One label with brackets, whose THINGS name is the word itself.
+        assert sibling_labels.images_with("kiwi") == ["stim_001"]
+        assert sibling_labels.categories_of("kiwi") == ["fruit"]
+        # No label with brackets is an author label: the plain one only.
+        assert sibling_labels.images_with(
+            "star", word_source="author", abstract="only",
+        ) == ["stim_000"]
+
+
+def test_categories_of_plain_label_and_its_labels_with_brackets(
+        sibling_labels):
+    with pytest.warns(UserWarning) as record:
+        assert sibling_labels.categories_of("orange") == ["fruit"]
+    assert str(record[0].message) == (
+        "These are the categories of the label 'orange' and of all labels "
+        "that spell it with a meaning in brackets, ['orange (fruit)']. For "
+        "the categories of one label only, spell it in full, e.g. "
+        "categories_of('orange (fruit)')."
+    )
+    assert Path(record[0].filename).name == "test_labels.py"
+
+
+# Words without their meaning in brackets ("base words").
+#   stim_000  water (body of water) r1, bow (knot) r2
+#   stim_001  water (drinkable) r1, mouse (animal) r2
+#   stim_002  computer mouse r1 (MS-COCO name "mouse"), nut (food) r2
+#   stim_003  nut (hardware) r1, walnut r2 (category nut)
+#   stim_004  rock (stone) r1, granite r2 (category rock),
+#             bow (string instrument) r3 (word source rater)
+#   stim_005  chihuahua (dog) r1
+BASE_WORD_CSV = HEADER + """\
+stim_000,1,water (body of water),model,seen by most,100,4,0,0,0
+stim_000,2,bow (knot),model,seen by most,100,4,0,0,0
+stim_001,1,water (drinkable),model,seen by most,100,4,0,0,0
+stim_001,2,mouse (animal),model,seen by most,100,4,0,0,0
+stim_002,1,computer mouse,model,seen by most,100,4,0,0,0
+stim_002,2,nut (food),model,seen by most,100,4,0,0,0
+stim_003,1,nut (hardware),model,seen by most,100,4,0,0,0
+stim_003,2,walnut,model,seen by most,100,4,0,0,0
+stim_004,1,rock (stone),model,seen by most,100,4,0,0,0
+stim_004,2,granite,model,seen by most,100,4,0,0,0
+stim_004,3,bow (string instrument),rater,seen by most,100,4,0,0,0
+stim_005,1,chihuahua (dog),model,seen by most,100,4,0,0,0
+"""
+
+BASE_WORD_DICTIONARY_CSV = """\
+label,word_source,things_id,mscoco_id,things_category,laion_category,n_images
+bow (knot),THINGS,bow2,,hair accessory,,1
+bow (string instrument),rater,,,,musical instrument,1
+chihuahua (dog),THINGS,chihuahua,,dog,,1
+computer mouse,MSCOCO,,mouse,,computer equipment,1
+granite,LAION,,,,rock,1
+mouse (animal),THINGS,mouse1,,rodent,,1
+nut (food),THINGS,nut,,food,,1
+nut (hardware),LAION,,,,hardware,1
+rock (stone),THINGS,rock,,natural material,,1
+walnut,THINGS,walnut,,nut,,1
+water (body of water),LAION,,,,body of water,1
+water (drinkable),LAION,,,,drink,1
+"""
+
+
+@pytest.fixture
+def base_word_labels(tmp_path):
+    _write_labels(tmp_path, BASE_WORD_CSV)
+    _write_dictionary(tmp_path, BASE_WORD_DICTIONARY_CSV)
+    return Labels(data_dir=tmp_path)
+
+
+def _one_warning(record):
+    assert len(record) == 1, [str(r.message) for r in record]
+    assert Path(record[0].filename).name == "test_labels.py"
+    return str(record[0].message)
+
+
+def test_word_with_one_meaning_is_silent(base_word_labels):
+    labels = base_word_labels
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert labels.images_with("chihuahua") == ["stim_005"]
+        assert labels.images_with("chihuahua") == labels.images_with(
+            "chihuahua (dog)")
+        assert labels.categories_of("chihuahua") == ["dog"]
+        # Within a word source: one of the bow labels is a rater label.
+        assert labels.images_with("bow", word_source="rater") == ["stim_004"]
+
+
+def test_word_with_several_meanings_finds_all(base_word_labels):
+    labels = base_word_labels
+    with pytest.warns(UserWarning) as record:
+        assert labels.images_with("water") == ["stim_000", "stim_001"]
+    assert _one_warning(record) == (
+        "'water' has several meanings, and this search finds all of them, "
+        "the labels ['water (body of water)', 'water (drinkable)']. To "
+        "search one meaning only, spell it in full, e.g. "
+        "images_with('water (body of water)')."
+    )
+    with pytest.warns(UserWarning, match="several meanings"):
+        assert labels.images_with("bow") == ["stim_000", "stim_004"]
+    with pytest.warns(UserWarning, match="several meanings"):
+        assert labels.images_with("water", word_source="LAION") == [
+            "stim_000", "stim_001"]
+    with pytest.warns(UserWarning, match="several meanings"):
+        assert labels.images_with("water", max_rank=1,
+                                  min_seen_by="most") == [
+            "stim_000", "stim_001"]
+
+
+def test_word_that_is_another_labels_name_warns(base_word_labels):
+    labels = base_word_labels
+    with pytest.warns(UserWarning) as record:
+        assert labels.images_with("mouse") == ["stim_001"]
+    assert _one_warning(record) == (
+        "This search finds the label 'mouse (animal)'. 'mouse' is also the "
+        "MSCOCO name of the label 'computer mouse'. If you meant that one, "
+        "search images_with('computer mouse')."
+    )
+    # The MS-COCO name itself still finds the other label.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert labels.images_with("mouse", word_source="MSCOCO") == [
+            "stim_002"]
+
+
+def test_word_that_is_a_category_gives_one_warning(base_word_labels):
+    labels = base_word_labels
+    with pytest.warns(UserWarning) as record:
+        assert labels.images_with("nut") == ["stim_003", "stim_002"]
+    assert _one_warning(record) == (
+        "'nut' is also a category with 1 label(s) under it. This search "
+        "uses only the labels ['nut (food)', 'nut (hardware)']. Use "
+        "category='nut' to include the labels under it, or spell one label "
+        "in full, e.g. images_with('nut (food)')."
+    )
+    with pytest.warns(UserWarning) as record:
+        assert labels.images_with("rock") == ["stim_004"]
+    assert _one_warning(record) == (
+        "'rock' is also a category with 1 label(s) under it. This search "
+        "uses only the label 'rock (stone)'. Use category='rock' to "
+        "include the labels under it."
+    )
+    # Categories stay exact.
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert labels.images_with(category="nut") == ["stim_003"]
+        assert labels.members("nut") == ["walnut"]
+    with pytest.raises(KeyError, match="No category 'water'"):
+        labels.images_with(category="water")
+
+
+def test_word_without_a_match_still_raises(base_word_labels):
+    labels = base_word_labels
+    with pytest.raises(KeyError) as info:
+        labels.images_with("chihuahua", word_source="LAION")
+    assert info.value.args[0] == (
+        "No image carries a LAION label 'chihuahua'. 'chihuahua (dog)' "
+        "spells it with a meaning in brackets, but is not in the LAION "
+        "word source."
+    )
+    with pytest.raises(KeyError, match="The labels \\['bow \\(knot\\)', "
+                       "'bow \\(string instrument\\)'\\] spell it"):
+        labels.images_with("bow", word_source="LAION")
+    with pytest.raises(KeyError):
+        labels.images_with("Water")   # upper case stays a KeyError
+    with pytest.raises(KeyError):
+        labels.images_with("bow", word_source="THINGS")   # a THINGS name
+    with pytest.raises(KeyError, match="No label 'wat' in the dictionary"):
+        labels.categories_of("wat")
+
+
+def test_categories_of_words_without_their_brackets(base_word_labels):
+    labels = base_word_labels
+    with pytest.warns(UserWarning) as record:
+        assert labels.categories_of("bow") == [
+            "hair accessory", "musical instrument"]
+    assert _one_warning(record) == (
+        "'bow' has several meanings, and these are the categories of all "
+        "of them, the labels ['bow (knot)', 'bow (string instrument)']. "
+        "For the categories of one meaning only, spell it in full, e.g. "
+        "categories_of('bow (knot)')."
+    )
+    with pytest.warns(UserWarning) as record:
+        assert labels.categories_of("mouse") == ["rodent"]
+    assert _one_warning(record) == (
+        "This search finds the label 'mouse (animal)'. 'mouse' is also the "
+        "MSCOCO name of the label 'computer mouse'. If you meant that one, "
+        "search categories_of('computer mouse')."
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert labels.categories_of("rock") == ["natural material"]
+        assert labels.categories_of("water (drinkable)") == ["drink"]
+
+
+@pytest.fixture
+def base_word_subject(synthetic_data_dir, monkeypatch):
+    """Synthetic sub-01 with BASE_WORD_CSV and its dictionary."""
+    _write_labels(synthetic_data_dir, BASE_WORD_CSV)
+    _write_dictionary(synthetic_data_dir, BASE_WORD_DICTIONARY_CSV)
+    config_home = synthetic_data_dir / ".." / "base_word_cfg"
+    config_home.mkdir(exist_ok=True)
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
+    from laion_fmri.config import dataset_initialize
+    dataset_initialize(str(synthetic_data_dir))
+    return load_subject("sub-01")
+
+
+def test_trial_mask_with_words_without_their_brackets(base_word_subject):
+    sub = base_word_subject
+    ses = sub.get_sessions()[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        mask = sub.labels.trial_mask("chihuahua", session=ses)
+    np.testing.assert_array_equal(mask, _expected_session_mask({"stim_005"}))
+    with pytest.warns(UserWarning) as record:
+        mask = sub.labels.trial_mask("water", session=ses)
+    assert "trial_mask('water (body of water)')" in _one_warning(record)
+    np.testing.assert_array_equal(
+        mask, _expected_session_mask({"stim_000", "stim_001"}))
 
 
 def test_trial_mask_messages_name_trial_mask(category_subject):
@@ -1712,6 +1974,37 @@ def test_find_leaves_abstract_images_out_by_default(subset_labels):
     assert lab.find("a", abstract="include") == ["cat", "gabor", "grass"]
     with pytest.warns(UserWarning, match="abstract='include'"):
         assert lab.find("red") == []
+
+
+def test_label_hint_is_exported_and_a_user_warning():
+    import laion_fmri
+    from laion_fmri.labels import LabelHint
+
+    assert laion_fmri.LabelHint is LabelHint
+    assert "LabelHint" in laion_fmri.__all__
+    assert issubclass(LabelHint, UserWarning)
+
+
+@pytest.mark.parametrize("fixture, call", [
+    ("subset_labels", lambda lab: lab.images_with("red")),
+    ("subset_labels", lambda lab: lab.find("red")),
+    ("cat_labels", lambda lab: lab.images_with("dog")),
+    ("base_word_labels", lambda lab: lab.images_with("water")),
+    ("base_word_labels", lambda lab: lab.categories_of("water")),
+])
+def test_label_hints_are_their_own_class(request, fixture, call):
+    from laion_fmri.labels import LabelHint
+
+    lab = request.getfixturevalue(fixture)
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        call(lab)
+    assert [w.category for w in record] == [LabelHint]
+    # the hints alone can be turned off
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        warnings.simplefilter("ignore", LabelHint)
+        call(lab)
 
 
 def test_subset_filter_errors(subset_labels):

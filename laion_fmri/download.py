@@ -594,7 +594,7 @@ def _matches_s3(local, size, etag):
 def download_labels(data_dir=None):
     """Download the per-stimulus labels and the label dictionary.
 
-    Pulls four public files into ``<data_dir>/stimuli/``:
+    Pulls four files into ``<data_dir>/stimuli/``:
 
     * ``task-images_desc-labels.csv``: one row per image x label, with
       the rank and the rating of each label
@@ -602,9 +602,8 @@ def download_labels(data_dir=None):
       its word sources, THINGS and MS-COCO ids and categories
     * the ``.json`` sidecar of each CSV, which describes its columns
 
-    These are dataset-wide public files (one set for all subjects): no
-    license prompt, no Data Use Agreement, no signed URLs. With
-    ``data_dir`` given, no configured data directory is needed.
+    The files are the same for all subjects. With ``data_dir`` given, no
+    configured data directory is needed.
 
     The download is **idempotent**: files that match the S3 copy are
     skipped, so re-running an interrupted transfer only fetches what's
