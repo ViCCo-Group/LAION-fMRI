@@ -8,7 +8,7 @@ program:
 * The **fMRI data, derivatives, dataset metadata, and stimulus-derived
   annotations** are released openly under **CC0 1.0** and can be
   downloaded anonymously. These files include stimulus metadata, captions,
-  pretrained embeddings, and object segmentations.
+  pretrained embeddings, object segmentations, and stimulus labels.
 * The **raw stimulus image HDF5** comes from third-party web sources and
   requires accepting a short **Data Use Agreement**.
 
@@ -113,8 +113,8 @@ but is useful if you want raw control over what's transferred.
 The raw image archive
 ``s3://laion-fmri/stimuli/task-images_stimuli.h5`` is **not**
 accessible this way. Use the package or the web form for that file.
-The public stimulus metadata, captions, embeddings, and segmentations
-can be fetched anonymously.
+The public stimulus metadata, captions, embeddings, segmentations, and
+labels can be fetched anonymously.
 
 Web form (no Python required)
 -----------------------------
