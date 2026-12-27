@@ -16,6 +16,7 @@ from laion_fmri._constants import resolve_subject_id
 from laion_fmri._errors import (
     DataNotDownloadedError,
     StimuliNotDownloadedError,
+    SubjectNotFoundError,
 )
 from laion_fmri._paths import (
     anatomical_file_path,
@@ -80,11 +81,12 @@ def _run_token_from_filename(name):
 
 
 def load_subject(subject):
-    """Load a subject by BIDS ID or integer index.
+    """Load a subject by BIDS ID.
 
     Parameters
     ----------
-    subject : int or str
+    subject : str
+        BIDS subject ID (``"sub-01"``) or its value (``"01"``).
 
     Returns
     -------
@@ -93,7 +95,8 @@ def load_subject(subject):
     Raises
     ------
     SubjectNotFoundError
-        If the subject identifier is invalid.
+        If the subject identifier is invalid or names no subject of
+        the main or the precision-mapping dataset.
     DataNotDownloadedError
         If none of the subject's data has been downloaded: neither the
         betas (:func:`laion_fmri.download.download`) nor the
@@ -101,6 +104,12 @@ def load_subject(subject):
         (:func:`laion_fmri.download.download_mapping`).
     """
     subject_id = resolve_subject_id(subject)
+    known = sorted(set().union(*DATASET_SUBJECTS.values()))
+    if subject_id not in known:
+        raise SubjectNotFoundError(
+            f"{subject_id} is not a LAION-fMRI subject "
+            f"({', '.join(known)})."
+        )
     data_dir = get_data_dir()
 
     trees = _subject_data_dirs(data_dir, subject_id)
@@ -1603,6 +1612,20 @@ class Subject:
 # ── Per-trial namespace proxies on Subject ───────────────────────
 
 
+def _check_session(subject, session):
+    """Raise ``ValueError`` unless ``session`` is on disk for ``subject``.
+
+    The sessions on disk are the ones the trial table is built from
+    (:meth:`Subject.get_sessions`), so a session with data always passes.
+    """
+    sessions = subject.get_sessions()
+    if session not in sessions:
+        raise ValueError(
+            f"Unknown session {session!r} for "
+            f"{subject.subject_id}; available: {sessions}."
+        )
+
+
 def _filter_metadata(meta, session):
     """Filter the trial table by session, preserving the global index."""
     if session is None:
@@ -1649,14 +1672,29 @@ class _SubjectImages:
             Restrict to one session ID (e.g. ``"ses-01"``).
         as_displayed : bool, default=True
             Return three-channel presentation-faithful RGB images.
+
+        Raises
+        ------
+        ValueError
+            If ``session`` is not one of the sessions on disk; raised
+            by the call itself, before any image is read.
         """
+        if session is not None:
+            _check_session(self._subject, session)
+        return self._iter_images(session, as_displayed)
+
+    def _iter_images(self, session, as_displayed):
         meta = _filter_metadata(self._subject.metadata, session)
         stim_images = self._subject._stim().images
         for name in meta["image_name"]:
             yield stim_images.get(name, as_displayed=as_displayed)
 
     def array(self, session=None):
-        """Presentation-faithful ``(n_trials, H, W, 3)`` uint8 stack."""
+        """Presentation-faithful ``(n_trials, H, W, 3)`` uint8 stack.
+
+        Raises ``ValueError`` for a session that is not on disk, like
+        :meth:`all`.
+        """
         return np.stack(
             [
                 np.array(img)
@@ -1690,7 +1728,14 @@ class _SubjectEmbeddings:
             One of :data:`laion_fmri.embeddings.AVAILABLE_MODELS`.
         session : str, optional
             Restrict to one session ID.
+
+        Raises
+        ------
+        ValueError
+            If ``session`` is not one of the sessions on disk.
         """
+        if session is not None:
+            _check_session(self._subject, session)
         meta = _filter_metadata(self._subject.metadata, session)
         names = meta["image_name"].tolist()
         return self._subject._stim().embeddings.get(model, names)
@@ -1870,12 +1915,7 @@ class _SubjectLabels:
         return np.concatenate(parts) if parts else np.array([], dtype=str)
 
     def _check_session(self, session):
-        sessions = self._subject.get_sessions()
-        if session not in sessions:
-            raise ValueError(
-                f"Unknown session {session!r} for "
-                f"{self._subject.subject_id}; available: {sessions}."
-            )
+        _check_session(self._subject, session)
 
     def _labels(self):
         """The :class:`~laion_fmri.labels.Labels` reader (cached).

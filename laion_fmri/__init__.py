@@ -14,6 +14,8 @@ from importlib.metadata import PackageNotFoundError, version
 
 from laion_fmri._constants import resolve_subject_id
 from laion_fmri._errors import (
+    AwsCliNotInstalledError,
+    BucketNotReachableError,
     DataDirNotSetError,
     DataNotDownloadedError,
     DataNotFoundError,
@@ -53,6 +55,8 @@ from laion_fmri.download import (  # noqa: E402
 )
 
 __all__ = [
+    "AwsCliNotInstalledError",
+    "BucketNotReachableError",
     "Captions",
     "DataDirNotSetError",
     "DataNotDownloadedError",

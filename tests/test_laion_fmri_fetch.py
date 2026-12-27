@@ -813,6 +813,120 @@ def test_fetch_ses_filter_narrows_downloads(
     assert other_summary not in downloaded  # strict ses excludes
 
 
+def _sessions_listing(prefix):
+    """GLMsingle tree of sub-03 with ses-04, ses-05, the held-out ses-31
+    and the subject-level brain mask; ROIs under their own prefix."""
+    if prefix == "derivatives/glmsingle-tedana/sub-03/":
+        return [
+            {"Key": "derivatives/glmsingle-tedana/sub-03/"
+                    f"ses-{ses}/func/sub-03_ses-{ses}_task-images_"
+                    "space-T1w_stat-effect_desc-SingletrialBetas_"
+                    "statmap.nii.gz", "Size": 100}
+            for ses in ("04", "05", "31")
+        ] + [{"Key": "derivatives/glmsingle-tedana/sub-03/"
+                     "sub-03_task-images_space-T1w_"
+                     "stat-rsquare_desc-R2mean_statmap.nii.gz",
+              "Size": 100}]
+    if prefix == "derivatives/rois/sub-03/":
+        return [{"Key": "derivatives/rois/sub-03/"
+                        "sub-03_space-T1w_desc-FFA1_mask.nii.gz",
+                 "Size": 100}]
+    return []
+
+
+@pytest.mark.parametrize("ses", [
+    "99", "ses-99", ["04", "ses-99"], ["averages", "99"],
+], ids=["bare", "token", "with-existing", "with-averages"])
+@patch("laion_fmri._laion_fmri_fetch.list_prefix_objects")
+@patch("laion_fmri._laion_fmri_fetch.download_key")
+def test_fetch_unknown_session_raises_before_any_download(
+    mock_download_key, mock_list_objects, tmp_path, ses,
+):
+    """The pinned brain mask and the ROIs match any ``ses=``; a session
+    the subject does not have still raises, and nothing is fetched."""
+    mock_list_objects.side_effect = lambda _bucket, prefix: (
+        _sessions_listing(prefix))
+
+    with pytest.raises(NoMatchingDataError) as caught:
+        fetch_laion_fmri(str(tmp_path), subject="sub-03", ses=ses)
+
+    assert str(caught.value) == (
+        "No files of ses-99 for subject='sub-03' under "
+        "s3://laion-fmri/derivatives/glmsingle-tedana/sub-03/. "
+        "Available sessions: ses-04, ses-05."
+    )
+    mock_download_key.assert_not_called()
+
+
+@patch("laion_fmri._laion_fmri_fetch.list_prefix_objects")
+@patch("laion_fmri._laion_fmri_fetch.download_key")
+def test_fetch_unknown_sessions_are_all_named(
+    mock_download_key, mock_list_objects, tmp_path,
+):
+    mock_list_objects.side_effect = lambda _bucket, prefix: (
+        _sessions_listing(prefix))
+
+    with pytest.raises(NoMatchingDataError, match=(
+        r"^No files of ses-98, ses-99 for subject='sub-03' "
+    )):
+        fetch_laion_fmri(str(tmp_path), subject="sub-03",
+                         ses=["98", "04", "ses-99", "98"])
+
+
+@patch("laion_fmri._laion_fmri_fetch.list_prefix_objects")
+@patch("laion_fmri._laion_fmri_fetch.download_key")
+def test_fetch_pinned_mask_alone_is_no_match(
+    mock_download_key, mock_list_objects, tmp_path,
+):
+    """With ``ses=`` the brain mask is pinned; when it is the only file
+    that "matches", the other filters matched nothing, as without
+    ``ses=``."""
+    mock_list_objects.side_effect = lambda _bucket, prefix: (
+        _sessions_listing(prefix))
+
+    with pytest.raises(NoMatchingDataError, match=(
+        r"^No LAION-fMRI files matched subject='sub-03' with filters "
+        r"\(ses='04', suffix='nosuchsuffix'\)"
+    )):
+        fetch_laion_fmri(str(tmp_path), subject="sub-03", ses="04",
+                         suffix="nosuchsuffix")
+
+    # A filter that matches the ROIs still downloads them and the mask.
+    mock_download_key.reset_mock()
+    fetch_laion_fmri(str(tmp_path), subject="sub-03", ses="04",
+                     suffix="mask")
+    downloaded = [c.args[1] for c in mock_download_key.call_args_list]
+    assert any("desc-R2mean" in k for k in downloaded)
+    assert any(k.startswith("derivatives/rois/") for k in downloaded)
+
+
+@patch("laion_fmri._laion_fmri_fetch.list_prefix_objects")
+@patch("laion_fmri._laion_fmri_fetch.download_key")
+def test_fetch_known_and_held_out_sessions_list_the_tree_once(
+    mock_download_key, mock_list_objects, tmp_path,
+):
+    """An existing session downloads as before; a held-out session is
+    listed on the bucket, so it raises nothing and is not fetched."""
+    mock_list_objects.side_effect = lambda _bucket, prefix: (
+        _sessions_listing(prefix))
+
+    fetch_laion_fmri(str(tmp_path), subject="sub-03", ses=["04", "31"])
+
+    listed = [c.args[1] for c in mock_list_objects.call_args_list]
+    assert listed.count("derivatives/glmsingle-tedana/sub-03/") == 1
+    downloaded = [c.args[1] for c in mock_download_key.call_args_list]
+    assert [k for k in downloaded if "/ses-" in k] == [
+        "derivatives/glmsingle-tedana/sub-03/ses-04/func/sub-03_ses-04_"
+        "task-images_space-T1w_stat-effect_desc-SingletrialBetas_"
+        "statmap.nii.gz"
+    ]
+    assert ("derivatives/glmsingle-tedana/sub-03/sub-03_task-images_"
+            "space-T1w_stat-rsquare_desc-R2mean_statmap.nii.gz"
+            in downloaded)
+    assert ("derivatives/rois/sub-03/sub-03_space-T1w_desc-FFA1_"
+            "mask.nii.gz" in downloaded)
+
+
 @patch("laion_fmri._laion_fmri_fetch.list_prefix_objects")
 @patch("laion_fmri._laion_fmri_fetch.download_key")
 def test_fetch_ses_averages_keeps_all_subject_level(

@@ -45,7 +45,7 @@ import numpy as np
 import pandas as pd
 
 from laion_fmri._paths import embeddings_h5_path, stimuli_metadata_path
-from laion_fmri.config import get_data_dir
+from laion_fmri.config import _resolve_data_dir
 
 
 #: Models shipped with the LAION-fMRI release. The label is the BIDS
@@ -74,9 +74,7 @@ class Embeddings:
     """
 
     def __init__(self, models, data_dir=None):
-        self.data_dir = (
-            Path(data_dir) if data_dir is not None else Path(get_data_dir())
-        )
+        self.data_dir = Path(_resolve_data_dir(data_dir))
         if isinstance(models, str):
             self._models = (models,)
         else:
@@ -178,15 +176,14 @@ class Embeddings:
             idx = self._index_of(image_name)
             return self[model][idx]
         names = list(image_name)
-        indices = np.array([self._index_of(n) for n in names])
-        # h5py doesn't accept arbitrary integer arrays; need sorted unique.
-        order = np.argsort(indices)
-        sorted_idx = indices[order]
-        sorted_rows = self[model][sorted_idx, :]
-        # Undo the sort to preserve caller order.
-        inverse = np.empty_like(order)
-        inverse[order] = np.arange(len(order))
-        return sorted_rows[inverse]
+        indices = np.array(
+            [self._index_of(n) for n in names], dtype=np.intp,
+        )
+        # h5py reads only strictly increasing row indices, and names
+        # repeat (trials show the same image more than once): read each
+        # row once, in sorted order, then expand to the requested order.
+        unique, inverse = np.unique(indices, return_inverse=True)
+        return self[model][unique, :][inverse.reshape(-1)]
 
     # ── internals ─────────────────────────────────────────────
 

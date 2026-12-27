@@ -87,3 +87,63 @@ def test_config_respects_xdg_config_home(tmp_path, monkeypatch):
 
     config_file = custom_config / "laion_fmri" / "config.json"
     assert config_file.exists()
+
+
+# ── "~" in a data folder path ───────────────────────────────────
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    """``HOME`` in tmp, the current folder elsewhere: a folder named
+    ``~`` would show up in ``cwd``."""
+    home = tmp_path / "home"
+    (home / "data").mkdir(parents=True)
+    cwd = tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config_home"))
+    monkeypatch.chdir(cwd)
+    return home
+
+
+def test_dataset_initialize_expands_the_tilde(home):
+    dataset_initialize("~/data")
+    assert get_data_dir() == str(home / "data")
+    assert (home / "data" / ".laion_fmri").is_dir()
+    assert list((home.parent / "cwd").iterdir()) == []
+
+
+def test_dataset_initialize_stores_the_absolute_path(home):
+    (home.parent / "cwd" / "rel").mkdir()
+    dataset_initialize("rel")
+    assert get_data_dir() == str(home.parent / "cwd" / "rel")
+
+
+def test_resolve_data_dir_keeps_the_type(home):
+    from pathlib import Path
+
+    from laion_fmri.config import _resolve_data_dir
+
+    assert _resolve_data_dir("~/data") == str(home / "data")
+    assert _resolve_data_dir(Path("~/data")) == home / "data"
+    assert _resolve_data_dir("/abs/x") == "/abs/x"
+    dataset_initialize(str(home / "data"))
+    assert _resolve_data_dir() == str(home / "data")
+
+
+def test_readers_and_paths_expand_the_tilde(home):
+    from laion_fmri import Captions, Embeddings, Segmentations, Stimuli
+    from laion_fmri.derivatives import localizer_fitted_mask_path
+
+    expanded = str(home / "data") + "/"
+    # Without their files the readers name the path they looked at.
+    readers = (Captions, Segmentations, Stimuli,
+               lambda data_dir: Embeddings(["CLIP"], data_dir=data_dir))
+    for reader in readers:
+        with pytest.raises(FileNotFoundError) as caught:
+            reader(data_dir="~/data")
+        assert expanded in str(caught.value), reader
+        assert "~" not in str(caught.value), reader
+    with pytest.raises(FileNotFoundError) as caught:
+        localizer_fitted_mask_path("sub-01", "01", data_dir="~/data")
+    assert expanded + "derivatives/localizers/sub-01/" in str(caught.value)

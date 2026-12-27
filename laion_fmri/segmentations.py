@@ -49,7 +49,7 @@ from laion_fmri._paths import (
     segmentations_h5_path,
     segmentations_metadata_path,
 )
-from laion_fmri.config import get_data_dir
+from laion_fmri.config import _resolve_data_dir
 
 
 class Segmentations:
@@ -70,9 +70,7 @@ class Segmentations:
     """
 
     def __init__(self, data_dir=None):
-        self.data_dir = (
-            Path(data_dir) if data_dir is not None else Path(get_data_dir())
-        )
+        self.data_dir = Path(_resolve_data_dir(data_dir))
         self._h5_path = segmentations_h5_path(self.data_dir)
         self._csv_path = segmentations_metadata_path(self.data_dir)
         if not self._h5_path.exists() or not self._csv_path.exists():

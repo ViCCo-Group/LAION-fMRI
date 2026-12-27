@@ -21,7 +21,8 @@ def dataset_initialize(path):
     Parameters
     ----------
     path : str
-        Path to the data directory. Must exist on disk.
+        Path to the data directory. Must exist on disk. A leading
+        ``~`` is expanded; the absolute path is stored.
 
     Raises
     ------
@@ -35,7 +36,7 @@ def dataset_initialize(path):
             f"path must be a string, got {type(path).__name__}"
         )
 
-    data_path = Path(path)
+    data_path = Path(os.path.abspath(os.path.expanduser(path)))
     if not data_path.is_dir():
         raise FileNotFoundError(
             f"Data directory does not exist: {path}"
@@ -75,3 +76,16 @@ def get_data_dir():
 
     config = json.loads(config_file.read_text())
     return config["data_dir"]
+
+
+def _resolve_data_dir(data_dir=None):
+    """``data_dir`` with a leading ``~`` expanded, or the configured
+    data directory if ``data_dir`` is None.
+
+    A ``str`` stays a ``str``, a ``Path`` a ``Path``.
+    """
+    if data_dir is None:
+        return get_data_dir()
+    if isinstance(data_dir, Path):
+        return data_dir.expanduser()
+    return os.path.expanduser(data_dir)

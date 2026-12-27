@@ -13,7 +13,7 @@ configured directory up automatically.
    from laion_fmri.config import dataset_initialize, get_data_dir
 
    dataset_initialize("./laion_fmri_data")
-   get_data_dir()        # → "./laion_fmri_data"
+   get_data_dir()        # → "/path/to/project/laion_fmri_data"
 
 This step writes nothing to S3 and does not require AWS
 credentials. It only sets up the local destination for future
@@ -30,12 +30,16 @@ Requirements
   yourself first (e.g. ``mkdir -p ./laion_fmri_data``).
 * The path argument must be a string, otherwise ``TypeError``
   is raised.
+* The path is stored as an absolute path, so the setting holds
+  whichever folder Python starts in. A leading ``~`` stands for
+  your home folder, here and in every ``data_dir=`` argument.
 
 What gets created
 =================
 
 The package records your license acceptance privately inside
-the data directory so subsequent ``download(...)`` calls don't
+the data directory (or the folder a ``data_dir=`` argument
+names) so subsequent ``download(...)`` calls don't
 re-prompt. If you want to start over with a fresh acceptance
 flow (e.g. on a new dataset clone), delete the data directory
 or its hidden configuration folder. The bucket mirror itself

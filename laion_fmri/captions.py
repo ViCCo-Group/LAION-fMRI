@@ -67,7 +67,7 @@ from pathlib import Path
 import pandas as pd
 
 from laion_fmri._paths import captions_path
-from laion_fmri.config import get_data_dir
+from laion_fmri.config import _resolve_data_dir
 
 
 class Captions:
@@ -91,9 +91,7 @@ class Captions:
     """
 
     def __init__(self, data_dir=None):
-        self.data_dir = (
-            Path(data_dir) if data_dir is not None else Path(get_data_dir())
-        )
+        self.data_dir = Path(_resolve_data_dir(data_dir))
         self._csv_path = captions_path(self.data_dir)
         if not self._csv_path.exists():
             raise FileNotFoundError(

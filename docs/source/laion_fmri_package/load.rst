@@ -624,12 +624,25 @@ The package raises a small, named exception hierarchy from
    include_stimuli=True)``.
 
 ``SubjectNotFoundError`` (subclass of ``ValueError``)
-   Raised by ``resolve_subject_id`` for malformed IDs (empty,
-   bare ``"sub-"``, non-string).
+   Raised by ``load_subject``, ``load_subjects`` and the downloads
+   for an ID that names no LAION-fMRI subject (the message lists the
+   subjects), and by ``resolve_subject_id`` for malformed IDs (empty,
+   bare ``"sub-"``). An ID that is not a string raises ``TypeError``.
 
 ``LicenseNotAcceptedError`` (subclass of ``RuntimeError``)
    Raised by ``download`` / ``accept_licenses`` when the
    dataset license is declined.
+
+``BucketNotReachableError`` (subclass of ``subprocess.CalledProcessError``)
+   Raised by the downloads and the bucket listings (``describe``,
+   ``get_rois``, ``inspect_bucket``, ``laion-fmri info``) when the
+   AWS CLI cannot reach the bucket: no internet connection, a proxy,
+   a timeout. The message ends with the reason the AWS CLI gives.
+
+``AwsCliNotInstalledError`` (subclass of ``RuntimeError``)
+   Raised by the same calls when the ``awscli`` package is missing
+   from the Python environment; install it with
+   ``python -m pip install awscli``.
 
 Plain ``ValueError`` covers narrower mistakes, for example
 asking ``get_betas`` for both ``roi`` and ``mask`` at once,

@@ -24,6 +24,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import ssl
 import sys
 import time
 import urllib.error
@@ -31,6 +32,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
+
+import certifi
 
 from laion_fmri._constants import ACCESS_SERVICE_URL
 
@@ -129,6 +132,16 @@ def clear_request_id() -> bool:
 
 # ── HTTP plumbing ──────────────────────────────────────────────
 
+def _ssl_context() -> ssl.SSLContext:
+    """TLS context that verifies servers with the ``certifi`` CA bundle.
+
+    Some Python builds have no CA certificates set up (Homebrew, or the
+    python.org installer on macOS before "Install Certificates"); with
+    their default context no HTTPS server can be verified.
+    """
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 def _request_json(url: str, payload: Optional[dict] = None, method: str = "GET",
                   timeout: float = 30.0) -> dict:
     """Send a JSON request, return parsed JSON, translate errors to our exceptions."""
@@ -139,7 +152,8 @@ def _request_json(url: str, payload: Optional[dict] = None, method: str = "GET",
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout,
+                                    context=_ssl_context()) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as e:
         raw = e.read().decode("utf-8", errors="replace")
@@ -261,7 +275,11 @@ def download_file(
 
     req = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=60) as resp, tmp.open(mode) as f:
+        with (
+            urllib.request.urlopen(req, timeout=60,
+                                   context=_ssl_context()) as resp,
+            tmp.open(mode) as f,
+        ):
             done = start
             last_print = time.monotonic()
             while True:

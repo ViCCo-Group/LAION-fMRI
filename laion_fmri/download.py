@@ -48,7 +48,7 @@ from laion_fmri._stimulus_access import (  # noqa: F401
     save_request_id,
     submit_access_request,
 )
-from laion_fmri.config import get_data_dir
+from laion_fmri.config import _resolve_data_dir, get_data_dir
 from laion_fmri.discovery import get_subjects
 from laion_fmri.embeddings import AVAILABLE_MODELS
 
@@ -103,14 +103,20 @@ def _prompt_license():
     return response == "I AGREE"
 
 
-def accept_license():
+def accept_license(data_dir=None):
     """Walk through the CC0 dataset-license acceptance without downloading.
 
     Stimulus terms are no longer accepted locally — they're handled by the
     access service. Use ``request_stimulus_access()`` (or
     ``laion-fmri request-access``) when you need stimulus images.
+
+    Parameters
+    ----------
+    data_dir : str or Path, optional
+        Folder that holds the acceptance marker. Defaults to the
+        configured data directory.
     """
-    data_dir = get_data_dir()
+    data_dir = _resolve_data_dir(data_dir)
     if _check_license_accepted(data_dir):
         return
     if not _prompt_license():
@@ -270,8 +276,7 @@ def download_stimuli(data_dir=None, server_url=ACCESS_SERVICE_URL):
     TermsOutdatedError
         If the cached request_id needs to re-accept an updated ToU.
     """
-    if data_dir is None:
-        data_dir = get_data_dir()
+    data_dir = _resolve_data_dir(data_dir)
 
     manifest = fetch_manifest(server_url=server_url)
     file_specs = {f["name"]: f for f in manifest["files"]}
@@ -371,11 +376,10 @@ def download_embeddings(models="all", data_dir=None, n_jobs=1):
         Mapping of model label to local file path for each requested
         model.
     """
-    if data_dir is None:
-        data_dir = get_data_dir()
+    data_dir = _resolve_data_dir(data_dir)
 
     selected = _resolve_embedding_models(models)
-    accept_license()
+    accept_license(data_dir)
     n_jobs = _clamp_n_jobs(n_jobs)
 
     bucket_objects = list_prefix_objects(LAION_FMRI_BUCKET, "stimuli/")
@@ -451,10 +455,9 @@ def download_segmentations(data_dir=None):
     dict[str, pathlib.Path]
         Mapping of ``{"h5": ..., "metadata": ...}`` to local file paths.
     """
-    if data_dir is None:
-        data_dir = get_data_dir()
+    data_dir = _resolve_data_dir(data_dir)
 
-    accept_license()
+    accept_license(data_dir)
 
     bucket_objects = list_prefix_objects(LAION_FMRI_BUCKET, "stimuli/")
     sizes = {o["Key"]: o["Size"] for o in bucket_objects}
@@ -524,10 +527,9 @@ def download_captions(data_dir=None):
     pathlib.Path
         Local path to ``task-images_desc-captions.csv``.
     """
-    if data_dir is None:
-        data_dir = get_data_dir()
+    data_dir = _resolve_data_dir(data_dir)
 
-    accept_license()
+    accept_license(data_dir)
 
     key = "stimuli/task-images_desc-captions.csv"
     local = captions_path(data_dir)
@@ -788,7 +790,7 @@ def download(
 
     subjects = _resolve_subjects(subject, "main")
 
-    accept_license()
+    accept_license(data_dir)
 
     for sub_id in subjects:
         fetch_laion_fmri(
@@ -909,7 +911,7 @@ def download_mapping(
 
     subjects = _resolve_subjects(subject, "mapping")
 
-    accept_license()
+    accept_license(data_dir)
 
     for sub_id in subjects:
         fetch_mapping(
@@ -981,7 +983,7 @@ def download_raw(
 
     subjects = _resolve_subjects(subject, "main")
 
-    accept_license()
+    accept_license(data_dir)
 
     for sub_id in subjects:
         fetch_laion_fmri_raw(

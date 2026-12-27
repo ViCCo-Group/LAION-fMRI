@@ -28,6 +28,7 @@ dependencies = [
     "nibabel>=5.0",
     "pandas>=2.0",
     "awscli>=1.30",
+    "certifi>=2023.7.22",
     "Pillow>=9.0",
 ]
 

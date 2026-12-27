@@ -13,7 +13,27 @@ import subprocess
 import sys
 from pathlib import Path
 
+from importlib.util import find_spec
+
+from laion_fmri._errors import AwsCliNotInstalledError, BucketNotReachableError
 from laion_fmri._sources import LAION_FMRI_REGION
+
+#: What the AWS CLI prints when it cannot reach S3 at all (botocore's
+#: connection errors), as opposed to an answer from S3 such as
+#: ``AccessDenied``.
+_CONNECTION_FAILURES = (
+    "Could not connect to the endpoint URL",
+    "Failed to connect to proxy URL",
+    "Connect timeout on endpoint URL",
+    "Read timeout on endpoint URL",
+    "Connection was closed before we received a valid response",
+    "SSL validation failed",
+)
+
+
+def _awscli_installed():
+    """True if the ``awscli`` module is importable in this environment."""
+    return find_spec("awscli") is not None
 
 
 def _aws(subcommand_args, capture=True):
@@ -31,15 +51,33 @@ def _aws(subcommand_args, capture=True):
     Returns
     -------
     subprocess.CompletedProcess
+
+    Raises
+    ------
+    AwsCliNotInstalledError
+        If the ``awscli`` package is not installed (no process is run).
+    BucketNotReachableError
+        If the AWS CLI cannot reach S3 (a ``CalledProcessError``).
+    subprocess.CalledProcessError
+        For every other failure, e.g. ``AccessDenied``.
     """
+    if not _awscli_installed():
+        raise AwsCliNotInstalledError()
     cmd = [
         sys.executable, "-m", "awscli", *subcommand_args,
         "--region", LAION_FMRI_REGION,
         "--no-sign-request",
     ]
-    return subprocess.run(
-        cmd, capture_output=capture, check=True, text=True,
-    )
+    try:
+        return subprocess.run(
+            cmd, capture_output=capture, check=True, text=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        if any(text in (exc.stderr or "") for text in _CONNECTION_FAILURES):
+            raise BucketNotReachableError(
+                exc.returncode, exc.cmd, exc.output, exc.stderr,
+            ) from None
+        raise
 
 
 def list_prefix_keys(bucket, prefix):
