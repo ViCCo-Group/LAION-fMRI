@@ -9,7 +9,7 @@ def load_subjects(subjects, dataset="main"):
 
     Parameters
     ----------
-    subjects : list[str | int] or "all"
+    subjects : list[str] or "all"
         List of subject identifiers, or ``"all"`` to load every
         subject of ``dataset``.
     dataset : ``"main"`` (default) | ``"mapping"``

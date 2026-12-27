@@ -60,16 +60,12 @@ def test_load_subject_by_bare_value(synthetic_data_dir, monkeypatch):
     assert sub.subject_id == "sub-01"
 
 
-def test_load_subject_unknown_id_raises_not_downloaded(
+def test_load_subject_unknown_id_raises_subject_not_found(
     synthetic_data_dir, monkeypatch,
 ):
-    """Unknown but well-formed IDs surface as DataNotDownloaded.
-
-    ``resolve_subject_id`` is a pure normalizer; existence is
-    decided by the bucket / disk. A well-formed ID that has no
-    local data raises ``DataNotDownloadedError`` rather than
-    ``SubjectNotFoundError``.
-    """
+    """A well-formed ID that is no subject of either dataset raises
+    ``SubjectNotFoundError`` naming the subjects, as ``download`` does,
+    before the local data is looked at."""
     config_home = synthetic_data_dir / ".." / "inv_cfg"
     config_home.mkdir(exist_ok=True)
     monkeypatch.setenv("XDG_CONFIG_HOME", str(config_home))
@@ -77,8 +73,47 @@ def test_load_subject_unknown_id_raises_not_downloaded(
     from laion_fmri.config import dataset_initialize
     dataset_initialize(str(synthetic_data_dir))
 
-    with pytest.raises(DataNotDownloadedError):
+    for subject, subject_id in [("sub-99", "sub-99"), ("99", "sub-99"),
+                                ("sub-02", "sub-02")]:
+        with pytest.raises(SubjectNotFoundError) as caught:
+            load_subject(subject)
+        assert str(caught.value) == (
+            f"{subject_id} is not a LAION-fMRI subject (sub-01, sub-03, "
+            "sub-04, sub-05, sub-06, sub-07, sub-08)."
+        )
+
+
+def test_load_subject_unknown_id_needs_no_configured_folder(
+    tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no_config"))
+    with pytest.raises(SubjectNotFoundError, match="sub-99 is not"):
         load_subject("sub-99")
+
+
+def test_load_subjects_unknown_id_raises_subject_not_found(
+    synthetic_data_dir, monkeypatch,
+):
+    from laion_fmri.group import load_subjects
+
+    monkeypatch.setenv("XDG_CONFIG_HOME",
+                       str(synthetic_data_dir / ".." / "g"))
+    from laion_fmri.config import dataset_initialize
+    dataset_initialize(str(synthetic_data_dir))
+
+    with pytest.raises(SubjectNotFoundError, match="sub-99 is not"):
+        load_subjects(["sub-01", "sub-99"])
+
+
+def test_load_subject_rejects_an_integer(synthetic_data_dir, monkeypatch):
+    """The docstring promises ``str`` only; an int is a TypeError."""
+    monkeypatch.setenv("XDG_CONFIG_HOME",
+                       str(synthetic_data_dir / ".." / "i"))
+    from laion_fmri.config import dataset_initialize
+    dataset_initialize(str(synthetic_data_dir))
+
+    with pytest.raises(TypeError, match="must be a string"):
+        load_subject(1)
 
 
 def test_load_subject_malformed_id_raises_subject_not_found(
@@ -846,6 +881,71 @@ def test_sub_images_all_session_filter(configured_subject):
     images = list(configured_subject.images.all(session="ses-01"))
     assert len(images) == N_TRIALS_PER_SESSION
     assert images[0].mode == "RGB"
+
+
+def _write_subject_embeddings(data_dir, model="CLIP", dim=4):
+    """Embeddings for every synthetic stimulus; row i distinct per image."""
+    import h5py
+
+    stimuli_dir = data_dir / "stimuli"
+    names = pd.read_csv(
+        stimuli_dir / "task-images_metadata.csv",
+    )["image_name"].tolist()
+    data = (
+        np.arange(len(names) * dim).reshape(len(names), dim) / 10
+    ).astype(np.float16)
+    path = stimuli_dir / f"task-images_desc-{model}_embeddings.h5"
+    with h5py.File(path, "w") as h5:
+        h5.create_dataset("embedding", data=data)
+        h5.create_dataset("image_ids", data=[n.encode() for n in names])
+        h5.create_dataset("valid", data=np.ones(len(names), dtype=bool))
+
+
+def test_sub_embeddings_all_with_repeated_images(
+    configured_subject, synthetic_data_dir,
+):
+    """Every image is shown several times; one row per trial."""
+    _write_subject_embeddings(synthetic_data_dir)
+    sub = configured_subject
+    meta = sub.metadata
+    assert meta["image_name"].duplicated().any()
+
+    x = sub.embeddings.all("CLIP")
+    assert x.shape == (len(meta), 4)
+    assert x.dtype == np.float16
+    for trial in range(len(meta)):
+        np.testing.assert_array_equal(
+            x[trial], sub.embeddings.get("CLIP", trial),
+        )
+
+    x_ses = sub.embeddings.all("CLIP", session="ses-01")
+    in_ses = np.flatnonzero(meta["session"] == "ses-01")
+    np.testing.assert_array_equal(x_ses, x[in_ses])
+
+
+@pytest.mark.parametrize("session", ["ses-1", "ses-05"],
+                         ids=["typo", "not_on_disk"])
+@pytest.mark.parametrize("call", [
+    "images.all", "images.array", "embeddings.all",
+])
+def test_sub_unknown_session_raises_at_the_call(
+    configured_subject, synthetic_data_dir, call, session,
+):
+    """Same error as ``sub.labels``; raised before any image is read."""
+    _write_subject_embeddings(synthetic_data_dir)
+    sub = configured_subject
+    calls = {
+        "images.all": lambda: sub.images.all(session=session),
+        "images.array": lambda: sub.images.array(session=session),
+        "embeddings.all": lambda: sub.embeddings.all(
+            "CLIP", session=session,
+        ),
+    }
+    with pytest.raises(ValueError, match=(
+        rf"^Unknown session '{session}' for sub-01; "
+        r"available: \['ses-01', 'ses-02'\]\.$"
+    )):
+        calls[call]()
 
 
 def test_sub_images_not_downloaded_raises(tmp_path, monkeypatch):

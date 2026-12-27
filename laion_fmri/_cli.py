@@ -255,8 +255,16 @@ def main(argv=None):
         elif args.command == "request-access":
             _handle_request_access(args)
     except Exception as exc:
-        from laion_fmri._errors import NoMatchingDataError
-        if isinstance(exc, NoMatchingDataError):
+        from laion_fmri._errors import (
+            AwsCliNotInstalledError,
+            BucketNotReachableError,
+            NoMatchingDataError,
+        )
+        if isinstance(exc, (
+            NoMatchingDataError,
+            BucketNotReachableError,
+            AwsCliNotInstalledError,
+        )):
             print(f"laion-fmri: {exc}", file=sys.stderr)
             sys.exit(1)
         raise

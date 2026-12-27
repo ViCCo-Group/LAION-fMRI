@@ -16,7 +16,7 @@ from laion_fmri._paths import (
     localizer_statmap_path as _localizer_statmap_path,
     prf_map_path as _prf_map_path,
 )
-from laion_fmri.config import get_data_dir
+from laion_fmri.config import _resolve_data_dir
 
 
 def prf_map_path(
@@ -42,7 +42,7 @@ def prf_map_path(
     (default) takes ``res``: ``"1pt8"`` (default, the beta grid) or
     ``"1pt5"`` (the fit grid). ``space="fsnative"`` takes ``hemi``.
     """
-    root = get_data_dir() if data_dir is None else data_dir
+    root = _resolve_data_dir(data_dir)
     return _prf_map_path(
         root, subject, param,
         paradigm=paradigm, stage=stage, space=space, hemi=hemi, res=res,
@@ -66,7 +66,7 @@ def localizer_statmap_path(
     ``acq`` was removed (the motion hemifields are the tasks
     ``MotionLeft`` / ``MotionRight``); passing it raises.
     """
-    root = get_data_dir() if data_dir is None else data_dir
+    root = _resolve_data_dir(data_dir)
     return _localizer_statmap_path(
         root, subject, task, contrast, session,
         space=space, hemi=hemi, res=res, acq=acq,
@@ -75,7 +75,7 @@ def localizer_statmap_path(
 
 def localizer_fitted_mask_path(subject, session, res="1pt5", data_dir=None):
     """Return the local path to one localizer session's fitted mask."""
-    root = get_data_dir() if data_dir is None else data_dir
+    root = _resolve_data_dir(data_dir)
     return _localizer_fitted_mask_path(root, subject, session, res=res)
 
 
@@ -91,7 +91,7 @@ def localizer_effect_path(
     data_dir=None,
 ):
     """Return the local path to one per-run localizer condition estimate."""
-    root = get_data_dir() if data_dir is None else data_dir
+    root = _resolve_data_dir(data_dir)
     return _localizer_effect_path(
         root, subject, task, condition, session, run,
         space=space, hemi=hemi, res=res,

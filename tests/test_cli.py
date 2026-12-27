@@ -1,6 +1,17 @@
 import json
 
+import pytest
+
 from laion_fmri._cli import main
+
+
+@pytest.fixture(autouse=True)
+def _awscli_present(monkeypatch):
+    """Tests that mock the AWS CLI call run with or without awscli."""
+    monkeypatch.setattr(
+        "laion_fmri._s3_engine._awscli_installed", lambda: True,
+        raising=False,
+    )
 
 
 def test_cli_config_sets_data_dir(tmp_path, monkeypatch):
@@ -362,3 +373,48 @@ def test_cli_download_raw_forwards_suffix_extension(monkeypatch):
     ])
     assert captured["suffix"] == ["events"]
     assert captured["extension"] == ["tsv"]
+
+
+def test_cli_unreachable_bucket_prints_one_line_and_exits_1(
+    monkeypatch, capsys,
+):
+    import subprocess
+
+    import pytest
+
+    def run(cmd, **kwargs):
+        raise subprocess.CalledProcessError(
+            returncode=255, cmd=cmd,
+            stderr='\nFailed to connect to proxy URL: "http://127.0.0.1:9"\n',
+        )
+
+    monkeypatch.setattr("laion_fmri._s3_engine.subprocess.run", run)
+    with pytest.raises(SystemExit) as caught:
+        main(["info"])
+    assert caught.value.code == 1
+    err = capsys.readouterr().err
+    assert err == (
+        "laion-fmri: Could not reach the LAION-fMRI bucket on S3. Check the "
+        "internet connection (and any proxy settings), then try again. "
+        'AWS CLI: Failed to connect to proxy URL: "http://127.0.0.1:9"\n'
+    )
+
+
+def test_cli_missing_awscli_prints_one_line_and_exits_1(
+    monkeypatch, capsys,
+):
+    def run(cmd, **kwargs):
+        raise AssertionError("no AWS CLI process may start")
+
+    monkeypatch.setattr("laion_fmri._s3_engine.subprocess.run", run)
+    monkeypatch.setattr(
+        "laion_fmri._s3_engine._awscli_installed", lambda: False,
+    )
+    with pytest.raises(SystemExit) as caught:
+        main(["info"])
+    assert caught.value.code == 1
+    assert capsys.readouterr().err == (
+        "laion-fmri: LAION-fMRI requires the Python package 'awscli' for "
+        "S3 access, but it is not installed in the current environment. "
+        "Install it with: python -m pip install awscli\n"
+    )

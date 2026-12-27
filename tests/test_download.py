@@ -14,9 +14,11 @@ from laion_fmri.download import (
     accept_licenses,
     download,
     download_captions,
+    download_embeddings,
     download_labels,
     download_mapping,
     download_raw,
+    download_segmentations,
 )
 
 
@@ -722,6 +724,52 @@ def test_accept_license_raises_when_declined(configured_env_no_license):
             accept_license()
 
 
+def _type_i_agree(monkeypatch):
+    import io
+    monkeypatch.setattr("sys.stdin", io.StringIO("I AGREE\n"))
+
+
+def _fake_captions_listing():
+    return patch(
+        "laion_fmri.download.list_prefix_objects",
+        return_value=[{"Key": "stimuli/task-images_desc-captions.csv",
+                       "Size": 123}],
+    )
+
+
+def test_accept_license_marks_the_given_data_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no_config"))
+    _type_i_agree(monkeypatch)
+    accept_license(data_dir=tmp_path / "data")
+    assert (tmp_path / "data" / ".laion_fmri" / "license_accepted").exists()
+
+
+def test_data_dir_argument_needs_no_configured_folder(
+    tmp_path, monkeypatch,
+):
+    """``download_captions(data_dir=...)`` asks for the license there,
+    with no data directory configured."""
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no_config"))
+    _type_i_agree(monkeypatch)
+    data_dir = tmp_path / "data"
+    with _fake_captions_listing(), patch("laion_fmri.download.download_key"):
+        download_captions(data_dir=str(data_dir))
+    assert (data_dir / ".laion_fmri" / "license_accepted").exists()
+
+
+def test_data_dir_argument_leaves_the_configured_folder_alone(
+    configured_env_no_license, tmp_path, monkeypatch,
+):
+    _type_i_agree(monkeypatch)
+    other = tmp_path / "other"
+    with _fake_captions_listing(), patch("laion_fmri.download.download_key"):
+        download_captions(data_dir=str(other))
+    assert (other / ".laion_fmri" / "license_accepted").exists()
+    assert not (
+        configured_env_no_license / ".laion_fmri" / "license_accepted"
+    ).exists()
+
+
 def test_accept_licenses_deprecated_alias_still_works(
     configured_env_no_license,
 ):
@@ -901,3 +949,37 @@ def test_drift_warning_names_both_paths(tmp_path, monkeypatch):
     msg = str(records[0].message)
     assert str(data_dir_a) in msg
     assert str(data_dir_b) in msg
+
+
+@pytest.mark.parametrize("fetch", [
+    lambda: download_captions(data_dir="~/data"),
+    lambda: download_segmentations(data_dir="~/data"),
+    lambda: download_embeddings(models="CLIP", data_dir="~/data"),
+], ids=["captions", "segmentations", "embeddings"])
+def test_data_dir_with_tilde_lands_in_the_home_folder(
+    tmp_path, monkeypatch, fetch,
+):
+    """``data_dir="~/data"`` means the home folder, not a folder named
+    ``~`` in the current folder."""
+    home, cwd = tmp_path / "home", tmp_path / "cwd"
+    cwd.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "no_config"))
+    monkeypatch.chdir(cwd)
+    _type_i_agree(monkeypatch)
+    listing = [{"Key": f"stimuli/{name}", "Size": 1} for name in (
+        "task-images_desc-captions.csv",
+        "task-images_desc-segmentations.h5",
+        "task-images_desc-segmentations_metadata.csv",
+        "task-images_desc-CLIP_embeddings.h5",
+    )]
+    with patch("laion_fmri.download.list_prefix_objects",
+               return_value=listing), \
+            patch("laion_fmri.download.download_key") as mock_download:
+        fetch()
+    assert (home / "data" / ".laion_fmri" / "license_accepted").exists()
+    targets = [str(c.args[2]) for c in mock_download.call_args_list]
+    assert targets
+    assert all(t.startswith(str(home / "data" / "stimuli") + "/")
+               for t in targets), targets
+    assert list(cwd.iterdir()) == []

@@ -157,6 +157,11 @@ whenever ``ses`` filters to specific sessions, since the
 loader needs it to derive the brain mask. The strict ``ses``
 filter therefore doesn't drop it.
 
+A session the subject does not have (``ses="ses-99"``, or
+``ses="1"`` for ``ses-01``) raises ``NoMatchingDataError``
+before anything is downloaded; the message lists the
+subject's sessions.
+
 Idempotent re-runs
 ==================
 

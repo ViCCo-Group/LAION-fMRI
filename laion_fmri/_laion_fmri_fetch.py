@@ -231,6 +231,7 @@ def _fetch_dataset_level_files(bucket, data_dir):
 def _filtered_download(
     bucket, prefix, data_dir, filters,
     n_jobs=1, force_keys=(), exclude_sessions=(), top_level_only=False,
+    objects=None,
 ):
     """List ``prefix``, filter, skip already-complete files, download.
 
@@ -253,6 +254,9 @@ def _filtered_download(
         Session directories (``"ses-Foveal"``) whose keys are skipped.
     top_level_only : bool
         List only the objects directly under ``prefix``.
+    objects : list of dict, optional
+        A listing of ``prefix`` made already (``"Key"``, ``"Size"``),
+        used instead of listing it again.
     """
     n_jobs = _clamp_n_jobs(n_jobs)
     force_keys = set(force_keys)
@@ -264,10 +268,11 @@ def _filtered_download(
         "access_denied": [],
     }
 
-    if top_level_only:
-        objects = list_top_level_objects(bucket, prefix)
-    else:
-        objects = list_prefix_objects(bucket, prefix)
+    if objects is None:
+        if top_level_only:
+            objects = list_top_level_objects(bucket, prefix)
+        else:
+            objects = list_prefix_objects(bucket, prefix)
     matching = []
     for o in objects:
         key = o["Key"]
@@ -340,6 +345,42 @@ def _filtered_download(
         progress.close()
 
     return result
+
+
+#: A ``ses`` entity in an S3 key, in the path or the file name.
+_SES_IN_KEY = re.compile(r"(?:^|/|_)ses-([A-Za-z0-9]+)(?=[_./]|$)")
+
+
+def _check_sessions_listed(objects, ses, subject, location):
+    """Raise if ``ses`` names a session that ``objects`` lack.
+
+    ``objects`` is the listing of the subject's GLMsingle tree. The
+    pinned brain mask and the ROIs carry no session, so without this
+    check a session the subject does not have (``ses="ses-99"``)
+    downloads them and raises nothing. Held-out sessions are listed on
+    the bucket and pass as before. A listing without sessions leaves
+    the decision to the check for "nothing matched".
+    """
+    listed = {
+        match.group(1)
+        for obj in objects
+        for match in _SES_IN_KEY.finditer(obj["Key"])
+    }
+    if not listed:
+        return
+    values = [ses] if isinstance(ses, str) else list(ses)
+    requested = dict.fromkeys(_normalize("ses", v) for v in values)
+    missing = [v for v in requested if v != "averages" and v not in listed]
+    if not missing:
+        return
+    available = sorted(
+        f"ses-{v}" for v in listed if f"ses-{v}" not in HELD_OUT_SESSIONS
+    )
+    raise NoMatchingDataError(
+        f"No files of {', '.join(f'ses-{v}' for v in missing)} for "
+        f"subject={subject!r} under {location}. Available sessions: "
+        f"{', '.join(available)}."
+    )
 
 
 def _format_active_filters(filters):
@@ -436,6 +477,16 @@ def fetch_laion_fmri(
         "extension": extension,
     }
     raw_filters = dict(filters)
+    glm_prefix = f"derivatives/glmsingle-tedana/{subject}/"
+
+    # A session named in ``ses`` must exist: checked on the listing
+    # before anything is downloaded, which then reuses the listing.
+    glm_objects = None
+    if _ses_filters_specific_sessions(ses):
+        glm_objects = list_prefix_objects(bucket, glm_prefix)
+        _check_sessions_listed(
+            glm_objects, ses, subject, f"s3://{bucket}/{glm_prefix}",
+        )
 
     # Root metadata files always go through, regardless of filters.
     _fetch_dataset_level_files(bucket, data_dir)
@@ -452,8 +503,9 @@ def fetch_laion_fmri(
         )
 
     glm_result = _filtered_download(
-        bucket, f"derivatives/glmsingle-tedana/{subject}/",
+        bucket, glm_prefix,
         data_dir, filters, n_jobs=n_jobs, force_keys=glm_force,
+        objects=glm_objects,
     )
     # ROI files are subject-level (no ses entity), so the strict
     # ses semantic would drop them all when the caller filters to a
@@ -465,8 +517,11 @@ def fetch_laion_fmri(
         data_dir, roi_filters, n_jobs=n_jobs,
     )
 
+    # The pinned brain mask alone is no match: it would hide that the
+    # other filters matched nothing.
+    glm_matched = [k for k in glm_result["matched"] if k not in glm_force]
     if (
-        not glm_result["matched"]
+        not glm_matched
         and not roi_result["matched"]
         and not include_freesurfer
         and not include_anatomical

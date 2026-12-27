@@ -17,6 +17,15 @@ from laion_fmri._s3_engine import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _awscli_present(monkeypatch):
+    """These tests mock the AWS CLI call; run them with or without awscli."""
+    monkeypatch.setattr(
+        "laion_fmri._s3_engine._awscli_installed", lambda: True,
+        raising=False,
+    )
+
+
 def _completed(stdout="", stderr="", returncode=0):
     """Build a CompletedProcess-like object for mocks."""
     return SimpleNamespace(
@@ -218,3 +227,115 @@ def test_cli_failure_propagates_as_called_process_error(mock_run):
     )
     with pytest.raises(subprocess.CalledProcessError):
         list_prefix_keys("laion-fmri", "x/")
+
+
+#: The AWS CLI's last stderr line when it cannot reach S3.
+CONNECTION_FAILURES = [
+    'Could not connect to the endpoint URL: "https://laion-fmri.s3.'
+    'us-west-2.amazonaws.com/?list-type=2&prefix=x%2F"',
+    'Failed to connect to proxy URL: "http://127.0.0.1:9"',
+    'Connect timeout on endpoint URL: "https://laion-fmri.s3.'
+    'us-west-2.amazonaws.com/x"',
+]
+
+
+@pytest.mark.parametrize("line", CONNECTION_FAILURES,
+                         ids=["endpoint", "proxy", "timeout"])
+@patch("laion_fmri._s3_engine.subprocess.run")
+def test_unreachable_bucket_gives_a_readable_error(mock_run, line):
+    from laion_fmri import BucketNotReachableError
+
+    cmd = [sys.executable, "-m", "awscli", "s3api", "list-objects-v2"]
+    mock_run.side_effect = subprocess.CalledProcessError(
+        returncode=255, cmd=cmd, stderr=f"\n{line}\n",
+    )
+    with pytest.raises(BucketNotReachableError) as caught:
+        list_prefix_keys("laion-fmri", "x/")
+
+    assert isinstance(caught.value, subprocess.CalledProcessError)
+    assert str(caught.value) == (
+        "Could not reach the LAION-fMRI bucket on S3. Check the internet "
+        "connection (and any proxy settings), then try again. "
+        f"AWS CLI: {line}"
+    )
+    assert "awscli" not in str(caught.value)
+    assert caught.value.__suppress_context__
+    assert (caught.value.returncode, caught.value.cmd) == (255, cmd)
+
+
+@patch("laion_fmri._s3_engine.subprocess.run")
+def test_unreachable_bucket_on_copy_keeps_the_called_process_error(
+    mock_run, tmp_path,
+):
+    """``s3 cp`` prefixes its message with ``fatal error:``."""
+    from laion_fmri import BucketNotReachableError
+
+    mock_run.side_effect = subprocess.CalledProcessError(
+        returncode=1, cmd=["aws"],
+        stderr=f"fatal error: {CONNECTION_FAILURES[1]}\n",
+    )
+    with pytest.raises(BucketNotReachableError, match=(
+        r"AWS CLI: fatal error: Failed to connect to proxy URL"
+    )):
+        download_key("laion-fmri", "a/1.txt", tmp_path / "1.txt")
+
+
+@patch("laion_fmri._s3_engine.subprocess.run")
+def test_access_denied_stays_a_plain_called_process_error(mock_run):
+    """Callers tell AccessDenied apart by the stderr of the error."""
+    stderr = ("fatal error: An error occurred (AccessDenied) when "
+              "calling the GetObject operation: Access Denied")
+    mock_run.side_effect = subprocess.CalledProcessError(
+        returncode=1, cmd=["aws"], stderr=stderr,
+    )
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        list_prefix_keys("laion-fmri", "x/")
+    assert type(caught.value) is subprocess.CalledProcessError
+    assert caught.value.stderr == stderr
+
+
+# ── awscli not installed ────────────────────────────────────────
+
+AWSCLI_MISSING = (
+    "LAION-fMRI requires the Python package 'awscli' for S3 access, "
+    "but it is not installed in the current environment. Install it "
+    "with: python -m pip install awscli"
+)
+
+
+@patch("laion_fmri._s3_engine.subprocess.run")
+def test_missing_awscli_gives_a_readable_error(
+    mock_run, monkeypatch, tmp_path,
+):
+    """No AWS CLI process is started when the module is missing."""
+    from laion_fmri import AwsCliNotInstalledError
+
+    monkeypatch.setattr(
+        "laion_fmri._s3_engine._awscli_installed", lambda: False,
+    )
+    with pytest.raises(AwsCliNotInstalledError) as caught:
+        list_prefix_keys("laion-fmri", "x/")
+    assert str(caught.value) == AWSCLI_MISSING
+    assert isinstance(caught.value, RuntimeError)
+    assert not isinstance(caught.value, subprocess.CalledProcessError)
+
+    with pytest.raises(AwsCliNotInstalledError):
+        download_key("laion-fmri", "a/1.txt", tmp_path / "1.txt")
+    mock_run.assert_not_called()
+
+
+def test_awscli_installed_asks_for_the_awscli_module(monkeypatch):
+    from laion_fmri import _s3_engine
+
+    monkeypatch.undo()  # the real check, not the autouse stand-in
+    asked = []
+
+    def find_spec(name):
+        asked.append(name)
+        return None
+
+    monkeypatch.setattr(_s3_engine, "find_spec", find_spec)
+    assert _s3_engine._awscli_installed() is False
+    monkeypatch.setattr(_s3_engine, "find_spec", lambda name: object())
+    assert _s3_engine._awscli_installed() is True
+    assert asked == ["awscli"]
