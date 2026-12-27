@@ -1558,6 +1558,42 @@ def sibling_labels(tmp_path):
     return Labels(data_dir=tmp_path)
 
 
+def _search_counts(labels):
+    """``{label: images a search for it finds}`` for every dictionary
+    label, abstract images included. That is ``n_images``, except for a
+    plain word that labels on images also spell with a meaning in
+    brackets: the search finds those labels too ("orange" -> "orange
+    (fruit)"), so it finds the images of the word and of all of them.
+    Built from the metadata, without the loader's search."""
+    meta = labels.metadata
+    carried = set(meta["label"])
+    counts = {}
+    for label, n_images in labels.dictionary.set_index("label")[
+        "n_images"
+    ].items():
+        senses = {other for other in carried
+                  if other.startswith(label + " (") and other.endswith(")")}
+        if senses:
+            n_images = meta.loc[meta["label"].isin(senses | {label}),
+                                "image_name"].nunique()
+        counts[label] = n_images
+    return counts
+
+
+def test_search_counts_of_plain_words_with_labels_in_brackets(
+        sibling_labels):
+    counts = _search_counts(sibling_labels)
+    # "orange" is on one image, "orange (fruit)" on another: the search
+    # for "orange" finds both, the dictionary counts one for each label.
+    assert counts == {"kiwi (fruit)": 1, "orange": 2, "orange (fruit)": 1,
+                      "star": 2, "star (sky)": 1}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for label, n_images in counts.items():
+            found = sibling_labels.images_with(label, abstract="include")
+            assert len(found) == len(set(found)) == n_images, label
+
+
 def test_plain_label_also_finds_its_labels_with_brackets(sibling_labels):
     with pytest.warns(UserWarning) as record:
         assert sibling_labels.images_with(
@@ -2321,12 +2357,11 @@ def test_released_label_files_fit_the_loader(tmp_path, monkeypatch):
     assert word_sources <= set(WORD_SOURCES)
     assert set(meta["label"]) <= known_labels
 
-    # n_images == what a label search finds (abstract images included).
+    # What a label search finds (abstract images included): n_images,
+    # or for a plain word with labels in brackets, the images of all.
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        for label, n_images in dictionary.set_index("label")[
-            "n_images"
-        ].items():
+        for label, n_images in _search_counts(labels).items():
             found = labels.images_with(label, abstract="include")
             assert len(found) == len(set(found)) == n_images, label
 

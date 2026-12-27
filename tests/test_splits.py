@@ -4,6 +4,9 @@ These tests don't need any downloaded data — the splits ship as package
 data under ``laion_fmri/splits/data/``.
 """
 
+from importlib.resources import files
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -24,6 +27,16 @@ from laion_fmri.splits import (
 _POOL_SIZE_PER_SUBJECT = 5833      # 1121 shared + 4712 unique
 _POOL_SIZE_SHARED = 1121           # cross-subject shared (non-OOD)
 _N_OOD = 371                        # OOD-shared images (re:vision Method 3)
+
+
+def _repository_path(relative):
+    """A path of the repository that the package does not ship
+    (``scripts/``, ``archive/``). Skips the test when it is missing, as
+    when the tests run against an installed package."""
+    path = Path(__file__).resolve().parents[1] / relative
+    if not path.exists():
+        pytest.skip(f"{relative} is only in the repository, not here")
+    return path
 
 
 # ── Catalogue ──────────────────────────────────────────────────
@@ -296,13 +309,11 @@ def test_shared_pool_ids_are_subset_of_per_subject_pool():
 @pytest.mark.parametrize("pool", [p for p in list_pools() if p != "pooled"])
 def test_random_generator_reproduces_bundled_files(pool, monkeypatch):
     import json
-    from pathlib import Path
 
-    root = Path(__file__).resolve().parents[1]
-    monkeypatch.syspath_prepend(str(root / "scripts/splits"))
+    monkeypatch.syspath_prepend(str(_repository_path("scripts/splits")))
     from create_random import build_random_splits
 
-    folder = root / "laion_fmri/splits/data" / pool
+    folder = files("laion_fmri.splits") / "data" / pool
     universe, _ = get_train_test_ids("ood", pool=pool)
     for name, generated in build_random_splits(pool, image_ids=universe):
         assert generated == json.loads((folder / f"{name}.json").read_text())
@@ -313,13 +324,13 @@ def test_random_generator_reproduces_bundled_files(pool, monkeypatch):
 )
 def test_random_correction_preserves_size_and_groups(pool):
     import json
-    from pathlib import Path
     from zipfile import ZipFile
 
-    root = Path(__file__).resolve().parents[1]
+    archive_path = _repository_path("archive/splits/random-v1.zip")
+    groups_path = _repository_path("scripts/splits/data/duplicate_groups.json")
     assignments = {}
     old_assignments = {}
-    with ZipFile(root / "archive/splits/random-v1.zip") as archive:
+    with ZipFile(archive_path) as archive:
         for fold in range(5):
             name = f"random_{fold}"
             old = json.loads(archive.read(f"{pool}/{name}.json"))
@@ -341,9 +352,7 @@ def test_random_correction_preserves_size_and_groups(pool):
     assert sum(
         assignments[n] != old_assignments[n] for n in assignments
     ) == expected_changes[pool]
-    groups = json.loads(
-        (root / "scripts/splits/data/duplicate_groups.json").read_text()
-    )[pool]
+    groups = json.loads(groups_path.read_text())[pool]
     for group in groups:
         assert len({assignments[n] for n in group}) == 1
 
@@ -360,19 +369,18 @@ def test_pooled_catalogue_and_unsupported_names():
 
 def test_pooled_splits_cover_union_and_keep_duplicates_together():
     import json
-    from pathlib import Path
 
+    data = _repository_path("scripts/splits/data")
     subjects = [p for p in list_pools() if p.startswith("sub-")]
     universe = set().union(*[
         set(get_train_test_ids("ood", pool=p)[0]) for p in subjects
     ])
     assert len(universe) == 24681
-    root = Path(__file__).resolve().parents[1]
     groups = json.loads(
-        (root / "scripts/splits/data/pooled_duplicate_groups.json").read_text()
+        (data / "pooled_duplicate_groups.json").read_text()
     )
     image_groups = json.loads(
-        (root / "scripts/splits/data/pooled_image_groups.json").read_text()
+        (data / "pooled_image_groups.json").read_text()
     )["groups"]
     grouped_ids = [image_id for group in image_groups for image_id in group]
     assert len(grouped_ids) == len(set(grouped_ids))
