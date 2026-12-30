@@ -238,6 +238,10 @@ Contributors
        <img src="_static/contributors/johannes-roth.jpg" alt="Johannes Roth" class="lf-contributor-photo">
        <h2>Johannes Roth</h2>
      </a>
+     <a class="lf-contributor-card" href="https://www.cbs.mpg.de/employees/mell" target="_blank" rel="noopener noreferrer" aria-label="Maggie Mae Mell website">
+       <img src="_static/contributors/maggie-mae-mell.jpg" alt="Maggie Mae Mell" class="lf-contributor-photo">
+       <h2>Maggie Mae Mell</h2>
+     </a>
      <a class="lf-contributor-card" href="https://www.cbs.mpg.de/publication-search/1730732?person=%2Fpersons%2Fresource%2Fpersons305549" target="_blank" rel="noopener noreferrer" aria-label="Robert Satzger website">
        <img src="_static/contributors/robert-satzger.jpg" alt="Robert Satzger" class="lf-contributor-photo">
        <h2>Robert Satzger</h2>
@@ -246,13 +250,13 @@ Contributors
        <img src="_static/contributors/peer-herholz.jpg" alt="Peer Herholz" class="lf-contributor-photo">
        <h2>Peer Herholz</h2>
      </a>
-     <a class="lf-contributor-card" href="https://lucakaemmer.github.io" target="_blank" rel="noopener noreferrer" aria-label="Luca Kämmer website">
-       <img src="_static/contributors/luca-kaemmer.jpg" alt="Luca Kämmer" class="lf-contributor-photo">
-       <h2>Luca Kämmer</h2>
-     </a>
      <a class="lf-contributor-card" href="https://hebartlab.com/" target="_blank" rel="noopener noreferrer" aria-label="Vinzent Jakob website">
        <img src="_static/contributors/vinzent-jakob.jpg" alt="Vinzent Jakob" class="lf-contributor-photo">
        <h2>Vinzent Jakob</h2>
+     </a>
+     <a class="lf-contributor-card" href="https://lucakaemmer.github.io" target="_blank" rel="noopener noreferrer" aria-label="Luca Kämmer website">
+       <img src="_static/contributors/luca-kaemmer.jpg" alt="Luca Kämmer" class="lf-contributor-photo">
+       <h2>Luca Kämmer</h2>
      </a>
      <a class="lf-contributor-card" href="https://tknapen.github.io/" target="_blank" rel="noopener noreferrer" aria-label="Tomas Knapen website">
        <img src="_static/contributors/tomas-knapen.jpg" alt="Tomas Knapen" class="lf-contributor-photo">
