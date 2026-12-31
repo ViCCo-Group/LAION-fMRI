@@ -358,12 +358,13 @@ For beta-to-stimulus alignment details, see :doc:`glmsingle_betas`.
 Duplicates and Repetitions
 ==========================
 
-The stimulus set for LAION-fMRI was meant to be free of duplicates, except for
-a few image variations of the OOD image set that were made on purpose. But the
-unique images of the participants were chosen to be as similar to each other as
-possible, and in a few rare cases it went unnoticed that the same image is
-there again under a different file name, most often as a more or less cropped
-version.
+Every image has its own file name, but a few images show the same photo. Except
+for some OOD images, which were made from other images on purpose, this was an
+accident. The unique images of the participants were not chosen at random, but
+to show similar content: for example, each participant saw a different photo of
+a church. In a few rare cases, it was the same photo of the same church, most
+often cropped differently. This is hard to notice, because different photos can
+also look almost the same, like two tourist photos of the Eiffel Tower.
 
 For a completely duplicate-free image set, for example to train a model on
 all images, 284 of the 25,052 images (1.1%) have to be left out. Only 18 of

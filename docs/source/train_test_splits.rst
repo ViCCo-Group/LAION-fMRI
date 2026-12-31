@@ -302,9 +302,11 @@ For the full :class:`~laion_fmri.splits.Split` object - including
 Related images in training and test data
 ========================================
 
-Some photos are in the stimulus set in more than one version (see
-:ref:`duplicates-and-repetitions`). In the splits below, one version is in the
-training data and another one in the test data. All other splits have no such
+Every image has its own file name, but a few images show the same photo, for
+example cropped differently (see :ref:`duplicates-and-repetitions` for the
+reasons). This is a problem if one of them is in the training data and another
+one in the test data, because a model is then tested on pixels it has already
+seen. This is the case in the splits below. All other splits have no such
 images, including every ``tau`` and every ``pooled`` split.
 
 All numbers here refer to the original splits as released in September 2026.
