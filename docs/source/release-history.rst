@@ -3,6 +3,9 @@ Changelog
 =========
 
 Changes to the dataset, derived files, and Python package.
+To install an older version, replace ``@main`` with its version, for example
+``@v0.2.0``. All versions are listed on the `GitHub releases page
+<https://github.com/ViCCo-Group/LAION-fMRI/releases>`_.
 
 2026-12-02
 ==========
