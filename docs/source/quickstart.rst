@@ -12,6 +12,8 @@ Install
 
    python -m pip install "laion-fmri @ git+https://github.com/ViCCo-Group/LAION-fMRI.git@main"
 
+To install an older version, see :doc:`data_access`.
+
 Point the package at a local data directory (the place every download
 will land):
 

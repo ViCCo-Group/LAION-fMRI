@@ -50,6 +50,34 @@ from GitHub:
 
    python -m pip install "laion-fmri @ git+https://github.com/ViCCo-Group/LAION-fMRI.git@main"
 
+This installs the newest version. To install an older one, replace ``@main``
+with its version, for example ``@v0.2.0``:
+
+.. code-block:: bash
+
+   python -m pip install "laion-fmri @ git+https://github.com/ViCCo-Group/LAION-fMRI.git@v0.2.0"
+
+.. list-table:: Older versions
+   :header-rows: 1
+   :widths: 15 20 65
+
+   * - Version
+     - Date
+     - Contains
+   * - `v0.3.3 <https://github.com/ViCCo-Group/LAION-fMRI/releases/tag/v0.3.3>`__
+     - 2026-12-31
+     - Image labels and the fixes after them
+   * - `v0.2.0 <https://github.com/ViCCo-Group/LAION-fMRI/releases/tag/v0.2.0>`__
+     - 2026-11-05
+     - Retinotopy data, ``sub-04`` and ``sub-08``
+   * - `v0.1.0 <https://github.com/ViCCo-Group/LAION-fMRI/releases/tag/v0.1.0>`__
+     - 2026-09-28
+     - Everything up to September 2026
+
+All versions are also on the `GitHub releases page
+<https://github.com/ViCCo-Group/LAION-fMRI/releases>`_, and the
+:doc:`changelog <release-history>` describes the changes.
+
 Common operations:
 
 .. code-block:: python
