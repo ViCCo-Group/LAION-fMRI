@@ -257,6 +257,113 @@ alpha-composited over this same background during presentation.
 
    Document scanner synchronization (e.g. TTL trigger, volume logging).
 
+Color and Luminance
+~~~~~~~~~~~~~~~~~~~
+
+The images were directly sent to the PROpixx projector with their original
+pixel values, without any gamma correction or color conversion. These
+settings were the same for all participants in all image viewing sessions, so
+every participant saw all images in this way. For example, the middle gray
+background gave about half as much light as white on the projector (225 of
+446 cd/m²), while on a standard computer monitor it gives only about a fifth.
+Dark and medium colors therefore had more light relative to white than on a
+monitor. The red, green and blue of the PROpixx appear more saturated than
+those of a standard monitor, and its white is warmer, with about 3,700 K
+instead of 6,500 K.
+
+.. list-table::
+   :widths: 32 20 24 12 12
+   :header-rows: 1
+
+   * - Color
+     - RGB
+     - Luminance (cd/m²)
+     - CIE x
+     - CIE y
+   * - White
+     - 255, 255, 255
+     - 446 ± 0.9
+     - 0.379
+     - 0.338
+   * - Middle gray (background)
+     - 128, 128, 128
+     - 225 ± 0.5
+     - 0.378
+     - 0.339
+   * - Red
+     - 255, 0, 0
+     - 187 ± 0.8
+     - 0.661
+     - 0.327
+   * - Green
+     - 0, 255, 0
+     - 259 ± 1.3
+     - 0.198
+     - 0.703
+   * - Blue
+     - 0, 0, 255
+     - 20 ± 0.0
+     - 0.159
+     - 0.046
+   * - Dark red (fixation dot)
+     - 139, 0, 0
+     - 105 ± 0.5
+     - 0.649
+     - 0.331
+
+Each color was measured five times at the center of the screen with a CS-100
+Chroma Meter (Konica Minolta), with the room lights dimmed as during the
+experiment (to lessen the strain on the eyes for participants, and avoid
+sleepiness). The table above shows the mean of these readings (and for
+luminance also the standard deviation). For each color, the five luminance
+measurements were at most 3 cd/m² apart, and CIE x and y at most 0.001, so
+they agreed closely. Black was not measured. As a test, with the room lights
+off, all colors were about 12 cd/m² darker. So with dimmed lights even black
+areas had at least about 12 cd/m².
+
+The pictures below show three images, each first just as it is from its file,
+and then as approximately calculated for the PROpixx from the measurements
+(as shown during the experiment). A click on a picture opens it in full
+screen on the gray background of the experiment to give an impression of how
+it was displayed on the projector in contrast to how it appears on a computer
+screen. For the projector versions, the gray background is also calculated in
+the same way as the picture. Image transformation in these examples here
+includes the brightness and the saturated colors as far as the standard
+computer screen can show them. This is only an approximation given the
+numbers we measured. It does not guarantee that the images look here as they
+truly did in the experiment, but it gives an idea of the way in which they
+changed. The balance beam photo is a typical case of the washed out effect
+showing.
+
+.. raw:: html
+
+   <link rel="stylesheet" href="_static/projector/projector.css">
+   <div class="pj-row">
+     <figure class="pj-pair">
+       <figcaption>Balance beam</figcaption>
+       <a href="_static/projector/balance_beam_original.jpg" data-gray="#808080"><img src="_static/projector/balance_beam_original.jpg" alt="Balance beam, Original">Original</a>
+       <a href="_static/projector/balance_beam_propixx.jpg" data-gray="#bfb6b5"><img src="_static/projector/balance_beam_propixx.jpg" alt="Balance beam, PROpixx">PROpixx</a>
+     </figure>
+     <figure class="pj-pair">
+       <figcaption>Squash</figcaption>
+       <a href="_static/projector/squash_original.jpg" data-gray="#808080"><img src="_static/projector/squash_original.jpg" alt="Squash, Original">Original</a>
+       <a href="_static/projector/squash_propixx.jpg" data-gray="#bfb6b5"><img src="_static/projector/squash_propixx.jpg" alt="Squash, PROpixx">PROpixx</a>
+     </figure>
+     <figure class="pj-pair">
+       <figcaption>Shapes</figcaption>
+       <a href="_static/projector/shapes_original.jpg" data-gray="#808080"><img src="_static/projector/shapes_original.jpg" alt="Shapes, Original">Original</a>
+       <a href="_static/projector/shapes_propixx.jpg" data-gray="#bfb6b5"><img src="_static/projector/shapes_propixx.jpg" alt="Shapes, PROpixx">PROpixx</a>
+     </figure>
+   </div>
+   <script src="_static/projector/projector.js" defer></script>
+
+The PROpixx versions look much more faded here than the images subjectively
+appeared to do when lying in the scanner. By eye, the images looked lighter
+in the scanner than on a computer monitor, but the eyes still adapted well to
+this and participants never saw the images as they show on a computer screen,
+so they were not aware of the change. The contrast still looked good in the
+scanner and the colors did not appear as washed out as when put right next to
+each other.
 
 
 Behavioral Data

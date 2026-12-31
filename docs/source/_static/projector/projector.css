@@ -1,0 +1,105 @@
+/* Projector pictures (experimental_design.rst): small pictures in a row,
+ * and a full-screen view of one picture on the gray it was shown on. */
+
+.pj-row {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.25rem;
+    margin: 1rem 0;
+}
+
+.pj-row .pj-pair {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.3rem;
+}
+
+/* !important, since custom.css sets these two with it. */
+.pj-row .pj-pair figcaption {
+    margin: 0 !important;
+    padding: 0;
+    border: 0;
+    background: none;
+    grid-column: 1 / -1;
+    text-align: center !important;
+    font-size: 0.85rem;
+}
+
+.pj-pair a {
+    display: block;
+    text-align: center;
+    font-size: 0.75rem;
+    text-decoration: none;
+    color: var(--color-foreground-secondary);
+    cursor: zoom-in;
+}
+
+.pj-pair img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+@media (max-width: 40em) {
+    .pj-row {
+        grid-template-columns: 1fr;
+    }
+}
+
+.pj-view {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #000;
+}
+
+.pj-view[hidden] {
+    display: none;
+}
+
+.pj-view img {
+    width: min(78vh, 78vw);
+    height: auto;
+}
+
+.pj-view p {
+    position: absolute;
+    bottom: 1.5vh;
+    left: 0;
+    right: 0;
+    margin: 0;
+    text-align: center;
+    font-size: 0.9rem;
+}
+
+.pj-view button {
+    position: absolute;
+    padding: 0.5rem 1rem;
+    border: 0;
+    background: none;
+    color: inherit;
+    font-size: 4rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.pj-view .pj-prev {
+    left: 1vw;
+}
+
+.pj-view .pj-next {
+    right: 1vw;
+}
+
+.pj-view .pj-close {
+    top: 1vh;
+    right: 1vw;
+}
