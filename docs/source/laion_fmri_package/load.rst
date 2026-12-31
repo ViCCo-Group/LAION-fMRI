@@ -355,6 +355,9 @@ The ``Subject`` exposes those five modalities as namespaces, each keyed by
    sub.images[42]                              # raw encoded image bytes
    sub.images.array(session="ses-01")          # (n, 1000, 1000, 3) uint8 stack
    sub.images.all()                            # iterator, length n_trials
+   sub.images.trial_mask(                      # True/False per trial
+       drop_duplicates="model", level="participant",
+   )
 
    sub.embeddings.models                       # ['CLIP', 'DINOv2', ...]
    sub.embeddings.get("CLIP", 42)              # (D,) features for trial 42
@@ -437,6 +440,12 @@ subject's trial ordering, e.g. computing similarity matrices on all
    stim = laion_fmri.load_stimuli()
    stim.metadata.head()                       # pandas DataFrame, 25052 rows
 
+   # ── Select images, e.g. without duplicates ──────────────────
+   rows = stim.images.select(
+       drop_duplicates="model", level="dataset",
+   )                                          # pandas DataFrame, 24768 rows
+   stim.images.select_help()                  # explains all choices
+
    # ── Stimulus images ─────────────────────────────────────────
    img = stim.images.get("shared_12rep_LAION_cluster_1003_i0.jpg")  # PIL
    jpeg = stim.images["shared_12rep_LAION_cluster_1003_i0.jpg"]      # raw bytes
@@ -497,9 +506,17 @@ modality-specific HDF5 files are independent downloads:
    # Labels (public, CC0, ~16 MB):
    laion_fmri.download_labels()
 
+   # Extended metadata (~2 MB), only if you downloaded the images
+   # before version 0.3.4:
+   laion_fmri.download_extended_metadata()
+
 CLI equivalents: ``laion-fmri download-stimuli``,
 ``laion-fmri download-embeddings``, ``laion-fmri download-segmentations``,
-``laion-fmri download-captions``, ``laion-fmri download-labels``.
+``laion-fmri download-captions``, ``laion-fmri download-labels``,
+``laion-fmri download-extended-metadata``.
+
+How to select images by duplicates and repetitions is explained in
+:ref:`duplicates-and-repetitions`.
 
 .. note::
 

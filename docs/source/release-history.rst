@@ -4,6 +4,54 @@ Changelog
 
 Changes to the dataset, derived files, and Python package.
 
+2026-12-31
+==========
+
+Extended stimulus metadata
+--------------------------
+
+Added ``stimuli/task-images_desc-extended_metadata.csv`` with a JSON sidecar
+that explains every column. The file holds the stimulus metadata as before and
+six more columns: how often each participant really saw an image, which images
+are duplicates of each other, which of them to leave out, and the original
+THINGS, THINGSplus and NSD names. See :doc:`stimulus_data` for the columns.
+
+Once the file is downloaded, ``stim.metadata`` has these columns too, and
+``n_reps`` is filled with ``4rep`` for the unique images, where it was empty
+before. ``stimuli/task-images_metadata.csv`` did not change.
+
+Select images without duplicates
+--------------------------------
+
+``stim.images.select()`` picks images, and ``sub.images.trial_mask()`` picks
+the trials of one participant. Both can leave out duplicates, for models or
+for humans, and images that were seen too few times. See
+:ref:`duplicates-and-repetitions` for the options and examples.
+
+Train/test splits without duplicates
+------------------------------------
+
+Some splits have duplicates of test images in the training data, most of them
+in the ``ood`` split. The new option ``duplicate_free=True`` leaves them out
+of the training data. The original splits did not change and stay the default,
+and a hint now tells how many test images have a duplicate in the training
+data. See :ref:`splits-duplicates`.
+
+Subjects with raw files only
+----------------------------
+
+``load_subject()`` now also works if only the raw files of a subject are
+downloaded, for example the events. If the single-trial betas are missing,
+``get_sessions()`` says so and names the command that downloads them.
+
+To use all of this, upgrade the LAION-fMRI package to 0.3.4 and download the
+extended metadata once (~2 MB):
+
+.. code-block:: bash
+
+   python -m pip install --upgrade "laion-fmri @ git+https://github.com/ViCCo-Group/LAION-fMRI.git@main"
+   laion-fmri download-extended-metadata
+
 2026-12-02
 ==========
 

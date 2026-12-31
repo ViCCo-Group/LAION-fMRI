@@ -10,7 +10,7 @@ photographs (Roth & Hebart, 2025). The set is supplemented with
 images from NSD and THINGS / THINGSplus for cross-study comparison,
 plus a shared out-of-distribution (OOD) set for generalization tests.
 
-The launch-release stimulus set contains **25,052 distinct images**
+The launch-release stimulus set contains **25,052 images**
 across five participants. Each participant saw **6,204 unique
 images**: **1,492 shared** images common to all participants and
 **4,712 subject-unique** images. Supplemental sessions expand the
@@ -125,7 +125,7 @@ Final Counts
 Each participant additionally viewed 4,712 subject-unique images:
 4,246 from LAION-natural, 144 from THINGS, and 322 from
 THINGSplus. Across all five participants, this yields 25,052
-distinct launch-release images.
+launch-release images.
 
 See :doc:`stimulus_data` for file formats, metadata fields, and
 loading examples. See :doc:`train_test_splits` for the predefined

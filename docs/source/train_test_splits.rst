@@ -263,6 +263,8 @@ finding probably shouldn't be evaluated on Gabor patches):
 
 .. code-block:: python
 
+   from laion_fmri.splits import get_split_masks, list_ood_types
+
    # Just shape / unusual / cropped (positively biased toward objects)
    train_mask, test_mask = get_split_masks(
        trials, "ood", pool="shared",
@@ -288,12 +290,111 @@ For the full :class:`~laion_fmri.splits.Split` object - including
    >>> list_pools()
    ['shared', 'sub-01', 'sub-03', 'sub-05', 'sub-06', 'sub-07', 'pooled']
    >>> list_splits()
-   ['cluster_k5_0', ..., 'random_0', ..., 'ood', 'tau']
+   ['random_0', ..., 'cluster_k5_0', ..., 'tau', 'ood']
    >>> sp = load_split("tau", pool="shared")
    >>> sp.n_train, sp.n_test, sp.split_family
    (897, 224, 'tau')
    >>> sp.params
    {'method': 'min_nn_filter + stochastic_mmd_swap', ...}
+
+.. _splits-duplicates:
+
+Related images in training and test data
+========================================
+
+Some photos are in the stimulus set in more than one version (see
+:ref:`duplicates-and-repetitions`). In the splits below, one version is in the
+training data and another one in the test data. All other splits have no such
+images, including every ``tau`` and every ``pooled`` split.
+
+All numbers here refer to the original splits as released in September 2026.
+For a train/test split without duplicates, add ``duplicate_free=True`` when you
+load it: this removes all images listed below from the training data. If more
+duplicates are found later, ``duplicate_free=True`` will be updated to remove
+them too, while the original splits will not change.
+
+The images are counted once over all participants. In the ``ood`` split, all but one are the
+original photos with background. The cropped and gaudy images made from them
+stay in the test data.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 20 18 40 22
+
+   * - Split
+     - Left out
+     - Kind
+     - CLIP similarity
+   * - ``ood``
+     - 80
+     - | Original photos with background:
+       | 59 of a cropped test image
+       | 24 of a gaudy test image
+       | (4 of these photos have both)
+       | and 1 minor crop
+     - | cropped 0.84
+       | gaudy 0.78
+       | minor crop 0.97
+   * - ``cluster_k5_1``
+     - 2
+     - | 1 exact duplicate
+       | 1 major crop
+     - | exact 0.97
+       | major crop 0.92
+   * - ``cluster_k5_3``
+     - 1
+     - 1 exact duplicate
+     - 0.97
+   * - ``cluster_k5_4``
+     - 1
+     - 1 major crop
+     - 0.92
+   * - ``random_0``
+     - 1
+     - 1 with same background, other object
+     - 0.59
+   * - ``random_4``
+     - 1
+     - 1 with same background, other object
+     - 0.59
+
+For a single participant, the ``ood`` split leaves out 25 to 30 of the 80
+images, and for ``pool="shared"`` it leaves out 15.
+
+CLIP similarity is the cosine similarity of the CLIP embeddings of the left-out
+image and its version in the test data (1 = identical), given as the median if there are several pairs. For
+comparison, the median is 0.74 between an image and its most similar other
+image, and 0.29 between two random images.
+
+This is how to load a split without duplicates. The test data stays the same:
+
+.. code-block:: python
+
+   from laion_fmri.splits import get_train_test_ids
+
+   train_ids, test_ids = get_train_test_ids(
+       "ood", pool="sub-01", duplicate_free=True,
+   )
+
+The option works the same way in ``get_split_masks``, ``load_split`` and
+``load_all_splits``. Which one to choose:
+
+* ``duplicate_free=True`` is the better choice for new analyses, because no
+  known duplicate of a test image is in the training data. Updates come with a
+  new version of the loader and are listed in the
+  :doc:`changelog <release-history>`. A few training images can therefore
+  disappear from one version to the next, so please name the loader version
+  when you report results.
+* ``duplicate_free=False`` (default) gives the original split. Use it to
+  compare with earlier results. A hint tells you how many
+  test images have a duplicate in the training data.
+
+To find the duplicates, all images were compared with each other by a
+copy-detection model (SSCD), which gives each pair a similarity score. Pairs
+with a score of 0.50 or more were judged by eye, pairs from 0.35 to 0.50 went
+through an automatic pixel comparison, and pairs below 0.35 were not checked
+further. Most of the very similar pairs that are not duplicates show the same
+scene in a different photo. These images stay in the training data.
 
 See also
 ========
