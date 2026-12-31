@@ -27,6 +27,10 @@ Until the PyPI package is published, install directly from GitHub:
 python -m pip install "laion-fmri @ git+https://github.com/ViCCo-Group/LAION-fMRI.git@main"
 ```
 
+To install an older version, see
+[Data Access](https://laion-fmri.hebartlab.com/data_access.html) or the
+[releases page](https://github.com/ViCCo-Group/LAION-fMRI/releases).
+
 The package is imported as `laion_fmri`; the command-line tool is
 `laion-fmri`.
 

@@ -289,6 +289,7 @@ html_short_title = "LAION-fMRI"
 
 html_static_path = ["_static"]
 html_css_files = ["custom.css"]
+html_js_files = ["sidebar_position.js"]
 
 html_favicon = "_static/favicon.ico"
 html_show_sourcelink = True
