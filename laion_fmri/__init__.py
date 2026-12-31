@@ -20,6 +20,7 @@ from laion_fmri._errors import (
     DataNotDownloadedError,
     DataNotFoundError,
     LicenseNotAcceptedError,
+    MetadataOutdatedError,
     NoMatchingDataError,
     StimuliNotDownloadedError,
     SubjectNotFoundError,
@@ -46,6 +47,7 @@ set_data_dir = dataset_initialize
 # top level is safe.
 from laion_fmri.download import (  # noqa: E402
     download_captions,
+    download_extended_metadata,
     download_embeddings,
     download_labels,
     download_mapping,
@@ -66,6 +68,7 @@ __all__ = [
     "LabelHint",
     "Labels",
     "LicenseNotAcceptedError",
+    "MetadataOutdatedError",
     "NoMatchingDataError",
     "Segmentations",
     "StimuliNotDownloadedError",
@@ -77,6 +80,7 @@ __all__ = [
     "dataset_initialize",
     "describe",
     "download_captions",
+    "download_extended_metadata",
     "download_embeddings",
     "download_labels",
     "download_mapping",

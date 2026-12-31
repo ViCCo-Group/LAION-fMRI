@@ -27,6 +27,11 @@ class StimuliNotDownloadedError(FileNotFoundError):
     """Raised when stimulus data is requested but not downloaded."""
 
 
+class MetadataOutdatedError(StimuliNotDownloadedError):
+    """Raised when an option needs the extended metadata file and it is missing
+    or does not fit the stimulus table."""
+
+
 class LicenseNotAcceptedError(RuntimeError):
     """Raised when the dataset license has not been accepted."""
 

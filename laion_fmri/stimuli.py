@@ -41,7 +41,9 @@ from typing import TYPE_CHECKING, Iterator
 import h5py
 import pandas as pd
 
+from laion_fmri import _selection
 from laion_fmri._paths import (
+    extended_metadata_path,
     stimuli_h5_path,
     stimuli_metadata_path,
 )
@@ -168,6 +170,131 @@ class _StimulusImages:
         """All image names, in metadata order."""
         return self._stim.metadata["image_name"].tolist()
 
+    # ── selection ─────────────────────────────────────────────
+
+    def select(self, *, subject=None, dataset=None, stimuli=None,
+               n_reps=None, drop_duplicates=None, level=None,
+               min_reps=None, complete_reps=False) -> pd.DataFrame:
+        """Pick images, for example without duplicates.
+
+        Without options, all images stay in. All options can be combined.
+        Duplicates are left out last, among the images that the other
+        options keep. :meth:`select_help` prints what each option does.
+
+        Parameters
+        ----------
+        subject : str or list of str, optional
+            Only images this participant saw, e.g. ``"sub-01"``, or
+            images at least one of several participants saw.
+        dataset : str or list of str, optional
+            Only images from ``"LAION"``, ``"THINGS"``, ``"THINGSplus"``,
+            ``"NSD"`` or ``"OOD"``.
+        stimuli : {"shared", "unique"}, optional
+            Only images all five participants saw, or only images one
+            participant saw.
+        n_reps : {"4rep", "12rep"}, optional
+            Only images planned to be shown 4 or 12 times.
+        drop_duplicates : {"model", "human"}, optional
+            Leave out duplicates. For ``"model"`` all duplicates count,
+            regardless of the type, for ``"human"`` only those that look
+            the same or almost the same. One image of each group of
+            duplicates stays in, chosen in this order: images with 12
+            repetitions, cropped OOD images, gaudy OOD images, other
+            shared images, unique images. Needs ``level``.
+        level : {"participant", "dataset"}, optional
+            Needed with ``drop_duplicates``; there is no default.
+            ``"participant"`` leaves out an image only if the same
+            participant also saw its duplicate. ``"dataset"`` leaves a
+            duplicate out no matter which participant saw it.
+        min_reps : int, optional
+            Leave out images ``subject`` really saw fewer times than
+            this. Whole images are left out; the trials of the other
+            images are not cut to this number.
+        complete_reps : bool, default False
+            Leave out images ``subject`` saw fewer times than planned.
+
+        Returns
+        -------
+        pandas.DataFrame
+            The matching rows of :attr:`Stimuli.metadata`, in the same
+            order. The row labels are the HDF5 indices.
+
+        Raises
+        ------
+        ValueError
+            If an option has an unknown value, only one of
+            ``drop_duplicates`` and ``level`` is given, or ``min_reps``
+            or ``complete_reps`` is used without exactly one ``subject``.
+        MetadataOutdatedError
+            If ``drop_duplicates``, ``min_reps`` or ``complete_reps`` is
+            used and the extended metadata file is missing
+            (:func:`laion_fmri.download_extended_metadata`).
+
+        Examples
+        --------
+        >>> rows = stim.images.select(
+        ...     subject="sub-01", drop_duplicates="model",
+        ...     level="participant", min_reps=4)
+        >>> names = rows["image_name"].tolist()
+        """
+        return _selection.select_rows(
+            self._stim._selection_table(), subject=subject, dataset=dataset,
+            stimuli=stimuli, n_reps=n_reps, drop_duplicates=drop_duplicates,
+            level=level, min_reps=min_reps,
+            complete_reps=complete_reps,
+        )
+
+    def duplicates_of(self, key) -> list[str]:
+        """Names of the images made from the same photo (may be empty).
+
+        ``key`` is an image name or index.
+        """
+        table = self._stim._selection_table()
+        _selection.require_added_columns(table, "duplicates_of")
+        value = table["duplicate_of"].iloc[self._stim._resolve(key)]
+        return value.split(";") if value else []
+
+    def with_duplicates(self, kind=None) -> pd.DataFrame:
+        """Rows of all images that have a duplicate.
+
+        ``kind`` restricts them to one duplicate type, such as
+        ``"exact_double"``; ``stim.describe("duplicate_type")`` lists
+        the types.
+        """
+        table = self._stim._selection_table()
+        _selection.require_added_columns(table, "with_duplicates")
+        types = table["duplicate_type"]
+        if kind is None:
+            return table[types != ""].copy()
+        known = sorted({t for v in types for t in v.split(";") if t})
+        if kind not in known:
+            raise ValueError(
+                f"kind must be one of {known}; got {kind!r}."
+            )
+        return table[types.map(lambda v: kind in v.split(";"))].copy()
+
+    def incomplete_reps(self, subject) -> pd.DataFrame:
+        """Rows of the images ``subject`` saw fewer times than planned."""
+        return _selection.incomplete_rows(
+            self._stim._selection_table(), subject,
+        )
+
+    def describe(self, key) -> None:
+        """Print one image's row, with the meaning of its values.
+
+        ``key`` is an image name or index.
+        """
+        table = self._stim._selection_table()
+        _selection.require_added_columns(table, "describe")
+        print(_selection.describe_row(
+            _selection.read_sidecar(self._stim.data_dir),
+            table.iloc[self._stim._resolve(key)],
+        ))
+
+    def select_help(self) -> None:
+        """Print what each option of :meth:`select` does."""
+        print(_selection.options_text(self._stim._selection_table()))
+
 
 class Stimuli:
     """Hub for all per-stimulus data: images, embeddings, segmentations.
@@ -226,18 +353,48 @@ class Stimuli:
 
     @property
     def metadata(self) -> pd.DataFrame:
-        """Stimulus metadata CSV as a pandas DataFrame.
+        """Stimulus metadata as a pandas DataFrame.
 
         Columns: ``image_name``, ``dataset``, ``participant``,
         ``unique_or_shared``, ``n_reps``. Row order matches the
         stimuli HDF5 index.
+
+        If the extended metadata file is downloaded
+        (:func:`laion_fmri.download_extended_metadata`), six more columns
+        follow: ``n_reps_actual``, ``duplicate_of``, ``duplicate_type``,
+        ``drop_duplicates_model``, ``drop_duplicates_human`` and
+        ``things_nsd_id``. :meth:`describe` explains them. ``n_reps``
+        is then filled with ``4rep`` for the unique images; without
+        that file it is empty for them.
         """
         if self._meta is None:
-            self._meta = pd.read_csv(self._csv_path)
+            self._meta = _selection.read_stimulus_table(self.data_dir)
             self._name_to_idx = {
                 n: i for i, n in enumerate(self._meta["image_name"])
             }
         return self._meta
+
+    def describe(self, column=None) -> None:
+        """Print what the columns of :attr:`metadata` mean.
+
+        Parameters
+        ----------
+        column : str, optional
+            Describe only this column.
+        """
+        print(_selection.describe_columns(
+            _selection.read_sidecar(self.data_dir), column,
+        ))
+
+    def _selection_table(self) -> pd.DataFrame:
+        """:attr:`metadata`, read again if the extended metadata file has been
+        downloaded since."""
+        if (
+            not _selection.has_added_columns(self.metadata)
+            and extended_metadata_path(self.data_dir).exists()
+        ):
+            self._meta = None
+        return self.metadata
 
     # ── modality namespaces ───────────────────────────────────
 

@@ -157,6 +157,15 @@ def main(argv=None):
         ),
     )
 
+    subparsers.add_parser(
+        "download-extended-metadata",
+        help=(
+            "Download the extended stimulus metadata: how often each image "
+            "was really shown, its duplicates and its original name "
+            "(~2 MB). download-stimuli fetches it too."
+        ),
+    )
+
     download_raw_parser = subparsers.add_parser(
         "download-raw",
         help=(
@@ -248,6 +257,8 @@ def main(argv=None):
             _handle_download_captions(args)
         elif args.command == "download-labels":
             _handle_download_labels(args)
+        elif args.command == "download-extended-metadata":
+            _handle_download_extended_metadata(args)
         elif args.command == "download-raw":
             _handle_download_raw(args)
         elif args.command == "download-mapping":
@@ -341,6 +352,12 @@ def _handle_download_labels(args):
     """Handle the download-labels subcommand."""
     from laion_fmri.download import download_labels
     download_labels()
+
+
+def _handle_download_extended_metadata(args):
+    """Handle the download-extended-metadata subcommand."""
+    from laion_fmri.download import download_extended_metadata
+    download_extended_metadata()
 
 
 def _handle_download_raw(args):

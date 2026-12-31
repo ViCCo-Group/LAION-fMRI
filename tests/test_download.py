@@ -863,7 +863,9 @@ def test_download_stimuli_skips_auth_when_local_files_match(configured_env):
         "laion_fmri.download._resolve_stimulus_access"
     ) as mock_resolve, patch(
         "laion_fmri.download.download_file"
-    ) as mock_download:
+    ) as mock_download, patch(
+        "laion_fmri.download._extended_metadata_with_stimuli", return_value={},
+    ):
         download_stimuli()
 
     mock_manifest.assert_called_once()
