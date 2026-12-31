@@ -11,7 +11,7 @@ each participant's visual cortex with retinotopy and functional
 localizers.
 
 The main experiment covers **5 participants**, **150 image-viewing fMRI
-sessions** (30 per participant), **25,052 distinct images**, and
+sessions** (30 per participant), **25,052 images**, and
 **1,492 images shared by every participant**. In total, **165 fMRI
 sessions** were acquired (33 per participant). The supplemental sessions
 expand the shared image set to about **2,200 images** and will be released

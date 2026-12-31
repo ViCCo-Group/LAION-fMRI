@@ -828,6 +828,24 @@ def label_dictionary_path(data_dir):
     )
 
 
+def extended_metadata_path(data_dir):
+    """CSV with the stimulus table plus repetitions and duplicates.
+
+    The five columns of ``task-images_metadata.csv`` in the same row
+    order, plus ``n_reps_actual``, ``duplicate_of``, ``duplicate_type``,
+    ``drop_duplicates_model``, ``drop_duplicates_human`` and
+    ``things_nsd_id``.
+    """
+    return (
+        stimuli_dir_path(data_dir) / "task-images_desc-extended_metadata.csv"
+    )
+
+
+def extended_metadata_json_path(data_dir):
+    """JSON sidecar that describes the extended metadata columns."""
+    return extended_metadata_path(data_dir).with_suffix(".json")
+
+
 # ── Dataset-level files ─────────────────────────────────────────
 
 def participants_tsv_path(data_dir):

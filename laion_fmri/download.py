@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -23,6 +24,8 @@ from laion_fmri._laion_fmri_fetch import (
 )
 from laion_fmri._paths import (
     captions_path,
+    extended_metadata_json_path,
+    extended_metadata_path,
     embeddings_h5_path,
     label_dictionary_path,
     labels_path,
@@ -255,6 +258,9 @@ def download_stimuli(data_dir=None, server_url=ACCESS_SERVICE_URL):
       ``request_id`` is present, it walks the user through the Data
       Use Agreement form; otherwise it re-mints URLs via
       ``/api/v1/refresh`` and downloads what's missing.
+    * Both cases end with :func:`download_extended_metadata`, which
+      fetches the public extended metadata file. If that fails, the
+      images are still complete and a hint is printed.
 
     Parameters
     ----------
@@ -301,7 +307,7 @@ def download_stimuli(data_dir=None, server_url=ACCESS_SERVICE_URL):
 
     if not needs_download:
         print("[laion-fmri] stimuli already up to date.")
-        return expected
+        return {**expected, **_extended_metadata_with_stimuli(data_dir)}
 
     # Something to fetch → now we need auth + signed URLs.
     payload = _resolve_stimulus_access(server_url=server_url)
@@ -321,7 +327,7 @@ def download_stimuli(data_dir=None, server_url=ACCESS_SERVICE_URL):
             expected_size=info["size"],
             expected_sha256=info["sha256"],
         )
-    return expected
+    return {**expected, **_extended_metadata_with_stimuli(data_dir)}
 
 
 # ── Stimulus embeddings (public S3, CC0) ────────────────────────
@@ -555,7 +561,12 @@ _MD5_ETAG = re.compile(r"[0-9a-f]{32}")
 
 
 def _list_label_objects():
-    """Size and ETag of the label files on S3.
+    """Size and ETag of the label files on S3."""
+    return _list_objects_with_etag("stimuli/task-images_desc-label")
+
+
+def _list_objects_with_etag(prefix):
+    """Size and ETag of the files under ``prefix`` on S3.
 
     The same ``aws s3api list-objects-v2`` call as
     :func:`~laion_fmri._s3_engine.list_prefix_objects`, keeping the ETag
@@ -564,7 +575,7 @@ def _list_label_objects():
     result = _aws([
         "s3api", "list-objects-v2",
         "--bucket", LAION_FMRI_BUCKET,
-        "--prefix", "stimuli/task-images_desc-label",
+        "--prefix", prefix,
         "--output", "json",
     ])
     data = json.loads(result.stdout) if result.stdout.strip() else {}
@@ -630,8 +641,6 @@ def download_labels(data_dir=None):
     data_dir = Path(data_dir).expanduser()
 
     bucket_objects = _list_label_objects()
-    sizes = {o["Key"]: o["Size"] for o in bucket_objects}
-    etags = {o["Key"]: o["ETag"] for o in bucket_objects}
 
     paths = {}
     for name, csv in (
@@ -641,13 +650,24 @@ def download_labels(data_dir=None):
         paths[name] = csv
         paths[f"{name}_json"] = csv.with_suffix(".json")
 
+    return _fetch_small_files(paths, bucket_objects, "label", "labels")
+
+
+def _fetch_small_files(paths, bucket_objects, what, plural):
+    """Download the files of ``paths`` that differ from their S3 copy.
+
+    ``what`` and ``plural`` name the files in the messages.
+    """
+    sizes = {o["Key"]: o["Size"] for o in bucket_objects}
+    etags = {o["Key"]: o["ETag"] for o in bucket_objects}
+
     todo = []
     for local in paths.values():
         key = f"stimuli/{local.name}"
         expected_size = sizes.get(key)
         if expected_size is None:
             raise RuntimeError(
-                f"Labels file {key!r} not found on "
+                f"{plural.capitalize()} file {key!r} not found on "
                 f"s3://{LAION_FMRI_BUCKET}/. Has it been uploaded yet?"
             )
         if _matches_s3(local, expected_size, etags[key]):
@@ -655,12 +675,12 @@ def download_labels(data_dir=None):
         todo.append((key, local))
 
     if not todo:
-        print("[laion-fmri] labels already up to date.")
+        print(f"[laion-fmri] {plural} already up to date.")
         return paths
 
-    print(f"[laion-fmri] Downloading {len(todo)} label file(s):")
+    print(f"[laion-fmri] Downloading {len(todo)} {what} file(s):")
     progress = DownloadProgress(
-        "labels", len(todo), sum(sizes[key] for key, _ in todo),
+        plural, len(todo), sum(sizes[key] for key, _ in todo),
     )
     try:
         for key, local in todo:
@@ -670,6 +690,65 @@ def download_labels(data_dir=None):
         progress.close()
 
     return paths
+
+
+# ── Extended stimulus metadata (public S3, CC0) ─────────────────
+
+
+def download_extended_metadata(data_dir=None):
+    """Download the extended stimulus metadata.
+
+    Pulls two files into ``<data_dir>/stimuli/``:
+
+    * ``task-images_desc-extended_metadata.csv``: the stimulus table with how
+      often each image was really shown, its duplicates, which images
+      to leave out for work with models or humans, and the original
+      THINGS file name or NSD image ID
+    * ``task-images_desc-extended_metadata.json``: describes the columns
+
+    :func:`download_stimuli` fetches both files too; use this function if
+    you already have the images. Files that match the S3 copy are
+    skipped.
+
+    Parameters
+    ----------
+    data_dir : str or Path, optional
+        Override the configured data directory.
+
+    Returns
+    -------
+    dict[str, pathlib.Path]
+        ``{"extended_metadata": ..., "extended_metadata_json": ...}``,
+        the local paths.
+    """
+    data_dir = _resolve_data_dir(data_dir)
+    paths = {
+        "extended_metadata": extended_metadata_path(data_dir),
+        "extended_metadata_json": extended_metadata_json_path(data_dir),
+    }
+    return _fetch_small_files(
+        paths,
+        _list_objects_with_etag("stimuli/task-images_desc-extended_metadata"),
+        "extended metadata", "extended metadata",
+    )
+
+
+def _extended_metadata_with_stimuli(data_dir):
+    """Fetch the extended metadata files along with the images.
+
+    The images are complete without them, so a failure here is reported
+    as a hint and does not stop :func:`download_stimuli`.
+    """
+    try:
+        paths = download_extended_metadata(data_dir=data_dir)
+    except (RuntimeError, OSError, subprocess.CalledProcessError) as exc:
+        print(
+            "[laion-fmri] Hint: the images are complete, but the extended "
+            f"metadata file was not downloaded ({exc}). To get it later: "
+            "laion-fmri download-extended-metadata"
+        )
+        return {}
+    return {path.name: path for path in paths.values()}
 
 
 # ── Public entry point ──────────────────────────────────────────

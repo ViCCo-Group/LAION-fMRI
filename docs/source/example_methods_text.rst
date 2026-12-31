@@ -10,7 +10,7 @@ Interim Methods Text
 
 We used data from LAION-fMRI, a densely sampled 7T fMRI dataset of
 human visual responses to natural images (Zerbe et al., 2026). In the
-launch release, five participants viewed 25,052 distinct images across
+launch release, five participants viewed 25,052 images across
 150 main image-viewing sessions. Images were presented in an
 event-related design while participants performed a continuous
 recognition task, and single-trial response estimates were derived

@@ -338,6 +338,13 @@ if you want to load the images themselves. The public auxiliaries
 ``download_captions``, ``download_labels``) need no DUA and pull
 anonymously over public S3.
 
+Since version 0.3.4, :func:`download_stimuli` also fetches the extended
+metadata: six more columns for the metadata CSV, for example about duplicates
+and real repetitions (see :ref:`duplicates-and-repetitions`). If you
+downloaded the images with an earlier version, get only the new files (~2 MB)
+with :func:`download_extended_metadata` or
+``laion-fmri download-extended-metadata``.
+
 Python:
 
 .. code-block:: python
@@ -348,6 +355,7 @@ Python:
        download_segmentations,
        download_captions,
        download_labels,
+       download_extended_metadata,
    )
 
    # Gated (Data Use Agreement on first call):
@@ -359,6 +367,7 @@ Python:
    download_segmentations()                   # ~68 MB
    download_captions()                        # ~few MB
    download_labels()                          # ~16 MB
+   download_extended_metadata()               # ~2 MB, see above
 
 CLI:
 
@@ -370,6 +379,7 @@ CLI:
    laion-fmri download-segmentations
    laion-fmri download-captions
    laion-fmri download-labels
+   laion-fmri download-extended-metadata
 
 All download functions are **idempotent**: files whose local size
 matches the S3 size are skipped, so re-running an interrupted
@@ -394,6 +404,7 @@ console script (installed by ``pip``/``uv``):
    laion-fmri download-segmentations
    laion-fmri download-captions
    laion-fmri download-labels
+   laion-fmri download-extended-metadata
    laion-fmri download-raw --subject sub-03
    laion-fmri download-mapping --subject all
    laion-fmri download-mapping --subject sub-04 --include-preproc

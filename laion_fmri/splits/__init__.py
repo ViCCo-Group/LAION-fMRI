@@ -60,6 +60,21 @@ The ``ood`` split's test set spans 9 OOD categories. Pass
 >>> len(test_shape)
 82
 
+Duplicate-free training data
+----------------------------
+
+In some splits, a few test images have a duplicate in the training data,
+such as the photo that a cropped OOD image was made from. Loading such a
+split gives a :class:`SplitHint` with the number. Pass
+``duplicate_free=True`` to leave these duplicates out of the training
+data. The test data stays the same:
+
+>>> train_ids, test_ids = get_train_test_ids(
+...     "ood", pool="shared", duplicate_free=True,
+... )
+>>> len(train_ids), len(test_ids)
+(1106, 371)
+
 The returned image_ids match the ``label`` column of every session's
 events TSV. Slice betas with the existing ``get_betas`` filter system —
 see :doc:`/laion_fmri_package/load` for details.
@@ -69,6 +84,7 @@ from __future__ import annotations
 
 import json
 import re
+import warnings
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple, Union
@@ -142,6 +158,17 @@ def _validate_ood_types(
     return out
 
 
+class SplitHint(UserWarning):
+    """A hint that test images of a split have a duplicate in training.
+
+    The functions that load a split give it when ``duplicate_free=True`` is
+    not set and at least one of the chosen test images has a duplicate in
+    the training data. It is a :class:`UserWarning`, so Python shows the
+    same hint from the same line of code only once. To turn the hints off,
+    use ``warnings.simplefilter("ignore", SplitHint)``.
+    """
+
+
 @dataclass
 class SplitVariant:
     """A single train/test image-id partition within a Split."""
@@ -207,6 +234,34 @@ def _validate_split_name(name: str) -> str:
     return name
 
 
+def _duplicates_in_training(name: str, pool: str) -> Dict[str, List[str]]:
+    """Map training images to their duplicates in the test data."""
+    path = _data_dir() / "duplicates_in_training.json"
+    return json.loads(path.read_text()).get(pool, {}).get(name, {})
+
+
+def _give_split_hint(
+    name: str, pool: str, test_ids: List[str], stacklevel: int,
+) -> None:
+    """Tell how many of ``test_ids`` have a duplicate in training."""
+    with_duplicate = {
+        test_id
+        for ids in _duplicates_in_training(name, pool).values()
+        for test_id in ids
+    }
+    n = len(with_duplicate.intersection(test_ids))
+    if n:
+        warnings.warn(
+            f"In the split {name!r} (pool {pool!r}), {n} of the "
+            f"{len(test_ids)} test images {'has' if n == 1 else 'have'} a "
+            "duplicate in the training data. To leave "
+            f"{'this duplicate' if n == 1 else 'these duplicates'} out of "
+            "the training data, set duplicate_free=True (default: False).",
+            SplitHint,
+            stacklevel=stacklevel + 1,
+        )
+
+
 # ── Public API ─────────────────────────────────────────────────
 
 
@@ -228,7 +283,9 @@ def list_splits(pool: Optional[str] = None) -> List[str]:
     return list(_SPLIT_NAMES)
 
 
-def load_split(name: str, pool: str) -> Split:
+def load_split(
+    name: str, pool: str, duplicate_free: bool = False,
+) -> Split:
     """Load one bundled split.
 
     Parameters
@@ -238,11 +295,24 @@ def load_split(name: str, pool: str) -> Split:
     pool : str
         ``"shared"``, ``"pooled"``, or a subject id like ``"sub-01"`` (see
         :func:`list_pools`).
+    duplicate_free : bool, default False
+        ``True`` leaves every training image out that has a duplicate in
+        the test data. The test data stays the same. With ``False``, the
+        split is returned unchanged, and a :class:`SplitHint` tells how
+        many test images have a duplicate in the training data.
 
     Returns
     -------
     Split
     """
+    split = _read_split(name, pool, duplicate_free)
+    if not duplicate_free:
+        _give_split_hint(name, pool, split.variants[0].test_ids, 2)
+    return split
+
+
+def _read_split(name: str, pool: str, duplicate_free: bool) -> Split:
+    """Read one bundled split, without the hint."""
     _validate_split_name(name)
     _validate_pool(pool)
     if name not in list_splits(pool):
@@ -257,10 +327,13 @@ def load_split(name: str, pool: str) -> Split:
             f"Available pools: {list_pools()}."
         )
     raw = json.loads(path.read_text())
+    leave_out = (
+        _duplicates_in_training(name, pool) if duplicate_free else {}
+    )
     variants = [
         SplitVariant(
             variant_id=int(v["variant_id"]),
-            train_ids=list(v["train_ids"]),
+            train_ids=[i for i in v["train_ids"] if i not in leave_out],
             test_ids=list(v["test_ids"]),
         )
         for v in raw["variants"]
@@ -270,15 +343,27 @@ def load_split(name: str, pool: str) -> Split:
         pool=pool,
         splitter=raw.get("splitter", ""),
         params=raw.get("params", {}),
-        n_train=int(raw["n_train"]),
+        n_train=int(raw["n_train"]) - len(leave_out),
         n_test=int(raw["n_test"]),
         variants=variants,
     )
 
 
-def load_all_splits(pool: str) -> Dict[str, Split]:
-    """Load every split for ``pool`` → ``{name: Split}``."""
-    return {name: load_split(name, pool) for name in list_splits(pool)}
+def load_all_splits(
+    pool: str, duplicate_free: bool = False,
+) -> Dict[str, Split]:
+    """Load every split for ``pool`` → ``{name: Split}``.
+
+    See :func:`load_split` for ``duplicate_free``.
+    """
+    splits = {}
+    for name in list_splits(pool):
+        splits[name] = _read_split(name, pool, duplicate_free)
+        if not duplicate_free:
+            _give_split_hint(
+                name, pool, splits[name].variants[0].test_ids, 2,
+            )
+    return splits
 
 
 def get_train_test_ids(
@@ -286,6 +371,7 @@ def get_train_test_ids(
     pool: str,
     variant_id: int = 0,
     ood_types: Optional[Union[str, Iterable[str]]] = None,
+    duplicate_free: bool = False,
 ) -> Tuple[List[str], List[str]]:
     """Convenience: return ``(train_ids, test_ids)`` for one variant.
 
@@ -300,8 +386,30 @@ def get_train_test_ids(
         Only meaningful when ``name == "ood"``. Restricts the test set
         to image_ids of these OOD categories (see :func:`list_ood_types`).
         ``None`` keeps all 9 categories.
+    duplicate_free : bool, default False
+        ``True`` leaves every training image out that has a duplicate in
+        the test data. The test data stays the same, and the training
+        data does not depend on ``ood_types``. With ``False``, the
+        split is returned unchanged, and a :class:`SplitHint` tells how
+        many test images have a duplicate in the training data.
     """
-    sp = load_split(name, pool)
+    train, test = _train_test_ids(
+        name, pool, variant_id, ood_types, duplicate_free,
+    )
+    if not duplicate_free:
+        _give_split_hint(name, pool, test, 2)
+    return train, test
+
+
+def _train_test_ids(
+    name: str,
+    pool: str,
+    variant_id: int,
+    ood_types: Optional[Union[str, Iterable[str]]],
+    duplicate_free: bool,
+) -> Tuple[List[str], List[str]]:
+    """Return the image ids of one variant, without the hint."""
+    sp = _read_split(name, pool, duplicate_free)
     for v in sp.variants:
         if v.variant_id == variant_id:
             train, test = list(v.train_ids), list(v.test_ids)
@@ -330,6 +438,7 @@ def get_split_masks(
     pool: str,
     variant_id: int = 0,
     ood_types: Optional[Union[str, Iterable[str]]] = None,
+    duplicate_free: bool = False,
 ) -> Tuple[np.ndarray, np.ndarray]:
     """Build ``(train_mask, test_mask)`` over rows of a trial table.
 
@@ -354,6 +463,9 @@ def get_split_masks(
     ood_types : str, list[str], or None
         Only meaningful when ``name == "ood"``. See
         :func:`get_train_test_ids`.
+    duplicate_free : bool, default False
+        ``True`` leaves the trials of every training image out that has a
+        duplicate in the test data. See :func:`get_train_test_ids`.
 
     Returns
     -------
@@ -372,9 +484,11 @@ def get_split_masks(
     ... )
     >>> betas[train_mask], betas[test_mask]   # doctest: +SKIP
     """
-    train_ids, test_ids = get_train_test_ids(
-        name, pool, variant_id=variant_id, ood_types=ood_types,
+    train_ids, test_ids = _train_test_ids(
+        name, pool, variant_id, ood_types, duplicate_free,
     )
+    if not duplicate_free:
+        _give_split_hint(name, pool, test_ids, 2)
     train_set = set(train_ids)
     test_set = set(test_ids)
 
@@ -395,6 +509,7 @@ def get_split_masks(
 
 __all__ = [
     "Split",
+    "SplitHint",
     "SplitVariant",
     "list_pools",
     "list_splits",

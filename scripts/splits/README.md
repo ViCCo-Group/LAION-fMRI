@@ -62,6 +62,19 @@ preserving fold sizes and the ordering of unaffected images. The validator
 checks `data/duplicate_groups.json` to ensure identified duplicate images
 stay in one fold. The original files are in `archive/splits/random-v1.zip`.
 
+## Duplicate-free training data
+
+`create_duplicate_free.py` compares every split with the duplicates in
+`task-images_desc-extended_metadata.csv` and writes
+`laion_fmri/splits/data/duplicates_in_training.json`: the training images
+that have a duplicate in the test data. `duplicate_free=True` in
+`laion_fmri.splits` leaves them out. The split files are not changed. Run it
+again when the splits or the duplicates change:
+
+```bash
+python scripts/splits/create_duplicate_free.py --write --stimuli-dir /path/to/stimuli
+```
+
 ## Across-subject splits
 
 Generate the pooled tau and cluster splits with:

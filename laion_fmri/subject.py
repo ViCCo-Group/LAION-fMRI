@@ -51,6 +51,7 @@ from laion_fmri._paths import (
     subject_noise_ceiling_path,
     trialinfo_path,
 )
+from laion_fmri import _selection
 from laion_fmri._sources import DATASET_SUBJECTS
 from laion_fmri.config import get_data_dir
 from laion_fmri.io import (
@@ -99,9 +100,10 @@ def load_subject(subject):
         the main or the precision-mapping dataset.
     DataNotDownloadedError
         If none of the subject's data has been downloaded: neither the
-        betas (:func:`laion_fmri.download.download`) nor the
+        betas (:func:`laion_fmri.download.download`), nor the
         precision-mapping maps
-        (:func:`laion_fmri.download.download_mapping`).
+        (:func:`laion_fmri.download.download_mapping`), nor raw files
+        (:func:`laion_fmri.download.download_raw`).
     """
     subject_id = resolve_subject_id(subject)
     known = sorted(set().union(*DATASET_SUBJECTS.values()))
@@ -133,7 +135,8 @@ def _subject_data_dirs(data_dir, subject_id):
     """Per-subject trees, any of which makes a subject loadable.
 
     The betas come with ``download``; the pRF maps, localizer maps and
-    ROIs with ``download_mapping``. The precision-mapping-only subjects
+    ROIs with ``download_mapping``; the raw files, such as the events,
+    with ``download_raw``. The precision-mapping-only subjects
     (``sub-04``, ``sub-08``) have no betas.
     """
     return (
@@ -141,6 +144,7 @@ def _subject_data_dirs(data_dir, subject_id):
         retinotopy_subject_dir(data_dir, subject_id).parent,
         Path(data_dir) / "derivatives" / "localizers" / subject_id,
         rois_subject_dir(data_dir, subject_id),
+        raw_subject_dir(data_dir, subject_id),
     )
 
 
@@ -211,10 +215,33 @@ class Subject:
     # ── Discovery ───────────────────────────────────────────────
 
     def get_sessions(self):
-        """Return sorted list of available session IDs."""
+        """Return sorted list of available session IDs.
+
+        These are the sessions with downloaded single-trial betas.
+
+        Raises
+        ------
+        DataNotDownloadedError
+            If no betas are downloaded for this subject.
+        """
         glm_dir = glmsingle_subject_dir(
             self._data_dir, self._subject_id,
         )
+        if not glm_dir.is_dir():
+            if self._subject_id in DATASET_SUBJECTS["main"]:
+                hint = (
+                    "Run: from laion_fmri.download import download; "
+                    f"download(subject='{self._subject_id}')"
+                )
+            else:
+                hint = (
+                    f"{self._subject_id} took part in precision mapping "
+                    "only and has no image-viewing sessions."
+                )
+            raise DataNotDownloadedError(
+                f"No single-trial betas for {self._subject_id} found at "
+                f"{glm_dir}. {hint}"
+            )
         sessions = []
         for d in sorted(glm_dir.iterdir()):
             if d.is_dir() and d.name.startswith("ses-"):
@@ -1641,6 +1668,7 @@ class _SubjectImages:
 
     def __init__(self, subject):
         self._subject = subject
+        self._table_cache = None
 
     def __len__(self):
         return len(self._subject.metadata)
@@ -1701,6 +1729,75 @@ class _SubjectImages:
                 for img in self.all(session=session, as_displayed=True)
             ],
         ).astype(np.uint8)
+
+    def trial_mask(self, session=None, *, dataset=None, stimuli=None,
+                   n_reps=None, drop_duplicates=None, level=None,
+                   min_reps=None, complete_reps=False):
+        """Boolean mask of the trials whose image passes the options.
+
+        The options are those of ``stim.images.select``, for this
+        participant; ``stim.images.select_help()`` explains them. Needs
+        the stimulus tables and the trial TSVs, not the image file.
+
+        The mask has one entry per row of
+        ``sub.get_betas(session, stimuli=stimuli)``, so ``betas[mask]``
+        keeps the matching trials. ``stimuli`` is the only option that
+        shortens the mask. A mask of :attr:`Subject.labels` for the same
+        ``session`` and ``stimuli`` can be combined with it by ``&``.
+
+        Parameters
+        ----------
+        session : str or list of str, optional
+            Session ID such as ``"ses-01"``. A list gives a ``{session:
+            mask}`` dict. Without it the mask covers every trial, in
+            :meth:`Subject.get_sessions` order.
+        dataset, stimuli, n_reps, drop_duplicates, level, min_reps, \
+complete_reps
+            As in ``stim.images.select``.
+
+        Returns
+        -------
+        numpy.ndarray of bool, or dict of str to numpy.ndarray
+
+        Examples
+        --------
+        >>> betas = sub.get_betas("ses-01")
+        >>> keep = sub.images.trial_mask(
+        ...     "ses-01", drop_duplicates="model", level="participant",
+        ...     min_reps=4)
+        >>> betas = betas[keep]
+        """
+        subject = self._subject
+        several = isinstance(session, (list, tuple))
+        sessions = list(session) if several else [session]
+        for ses in sessions:
+            if ses is not None:
+                _check_session(subject, ses)
+        rows = _selection.select_rows(
+            self._table(), subject=subject.subject_id, dataset=dataset,
+            stimuli=stimuli, n_reps=n_reps, drop_duplicates=drop_duplicates,
+            level=level, min_reps=min_reps,
+            complete_reps=complete_reps,
+        )
+        images = set(rows["image_name"])
+        mask_of = subject.labels._session_mask
+        if several:
+            return {ses: mask_of(images, ses, stimuli) for ses in sessions}
+        if session is not None:
+            return mask_of(images, session, stimuli)
+        parts = [mask_of(images, ses, stimuli)
+                 for ses in subject.get_sessions()]
+        return np.concatenate(parts) if parts else np.array([], dtype=bool)
+
+    def _table(self):
+        """Stimulus table for :meth:`trial_mask` (cached once it has the
+        columns of the extended metadata file)."""
+        if self._table_cache is None:
+            table = _selection.read_stimulus_table(self._subject._data_dir)
+            if not _selection.has_added_columns(table):
+                return table
+            self._table_cache = table
+        return self._table_cache
 
 
 class _SubjectEmbeddings:
