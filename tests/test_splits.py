@@ -4,6 +4,8 @@ These tests don't need any downloaded data — the splits ship as package
 data under ``laion_fmri/splits/data/``.
 """
 
+import json
+import warnings
 from importlib.resources import files
 from pathlib import Path
 
@@ -13,6 +15,7 @@ import pytest
 
 from laion_fmri.splits import (
     Split,
+    SplitHint,
     SplitVariant,
     get_split_masks,
     get_train_test_ids,
@@ -418,3 +421,100 @@ def test_pooled_masks_have_consistent_shared_assignments(name):
         assert np.all(train ^ test)
         assert np.array_equal(train[:len(shared)], reference[0])
         assert np.array_equal(test[-len(shared):], reference[1])
+
+
+# ── duplicate_free ─────────────────────────────────────────────
+
+_WITH_DUPLICATES = {
+    # (pool, split): (training images left out, test images concerned)
+    ("shared", "ood"): (15, 15),
+    ("sub-01", "random_0"): (1, 1),
+    ("sub-01", "random_4"): (1, 1),
+    ("sub-01", "cluster_k5_1"): (1, 1),
+    ("sub-01", "cluster_k5_3"): (1, 1),
+    ("sub-01", "ood"): (28, 29),
+    ("sub-03", "ood"): (28, 28),
+    ("sub-05", "cluster_k5_1"): (1, 1),
+    ("sub-05", "cluster_k5_4"): (1, 1),
+    ("sub-05", "ood"): (25, 26),
+    ("sub-06", "ood"): (29, 30),
+    ("sub-07", "ood"): (30, 31),
+}
+_ALL_SPLITS = [(p, n) for p in list_pools() for n in list_splits(p)]
+
+
+def _hints(function, *args, **kwargs):
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        result = function(*args, **kwargs)
+    return result, [w for w in caught if w.category is SplitHint]
+
+
+@pytest.mark.parametrize("pool, name", _ALL_SPLITS)
+def test_duplicate_free_only_shortens_training(pool, name):
+    path = files("laion_fmri.splits") / "data" / pool / f"{name}.json"
+    stored = json.loads(path.read_text())["variants"][0]
+    (train, test), hints = _hints(get_train_test_ids, name, pool)
+    assert train == stored["train_ids"] and test == stored["test_ids"]
+    n_out, n_test = _WITH_DUPLICATES.get((pool, name), (0, 0))
+    assert len(hints) == (n_test > 0)
+    if hints:
+        text = str(hints[0].message)
+        assert f"{n_test} of the {len(test)} test images" in text
+        assert "duplicate_free=True" in text
+        assert hints[0].filename == __file__
+
+    (clean, clean_test), hints = _hints(
+        get_train_test_ids, name, pool, duplicate_free=True,
+    )
+    assert not hints
+    assert clean_test == test
+    assert len(clean) == len(train) - n_out
+    kept = set(clean)
+    assert clean == [i for i in train if i in kept]
+    assert not kept & set(test)
+
+
+def test_duplicate_free_in_every_function():
+    clean, _ = get_train_test_ids("ood", "sub-01", duplicate_free=True)
+    train, test = _hints(get_train_test_ids, "ood", "sub-01")[0]
+    split, hints = _hints(load_split, "ood", "sub-01")
+    assert len(hints) == 1 and hints[0].filename == __file__
+    assert split.n_train == 5833
+    split, hints = _hints(load_split, "ood", "sub-01", duplicate_free=True)
+    assert not hints
+    assert split.variants[0].train_ids == clean
+    assert split.n_train == len(clean) == 5805
+
+    masks, hints = _hints(get_split_masks, train + test, "ood", "sub-01")
+    assert len(hints) == 1 and hints[0].filename == __file__
+    assert masks[0].sum() == 5833
+    masks, hints = _hints(
+        get_split_masks, train + test, "ood", "sub-01", duplicate_free=True,
+    )
+    assert not hints
+    assert masks[0].sum() == 5805 and masks[1].sum() == 371
+
+    _, hints = _hints(load_all_splits, "sub-01")
+    assert len(hints) == 5
+    assert {w.filename for w in hints} == {__file__}
+    splits, hints = _hints(load_all_splits, "sub-01", duplicate_free=True)
+    assert not hints and splits["ood"].n_train == 5805
+
+
+def test_split_hint_counts_only_the_chosen_ood_types():
+    _, hints = _hints(get_train_test_ids, "ood", "sub-01", ood_types="gaudy")
+    assert "9 of the 24 test images have" in str(hints[0].message)
+    _, hints = _hints(get_train_test_ids, "ood", "sub-01", ood_types="gabor")
+    assert not hints
+    one, _ = get_train_test_ids(
+        "ood", "sub-01", ood_types="gabor", duplicate_free=True,
+    )
+    assert len(one) == 5805
+
+
+def test_split_hint_singular():
+    _, hints = _hints(get_train_test_ids, "random_0", "sub-01")
+    text = str(hints[0].message)
+    assert "1 of the 1167 test images has a duplicate" in text
+    assert "leave this duplicate out" in text
